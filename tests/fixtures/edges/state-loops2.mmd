@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Work : start
+  Work --> Work : tick
+  Work --> Work : poll again
+  Retry --> Work : resume
+  Wait --> Work : wake
+  Work --> Done : finish
+  Done --> Work : reopen
+  Idle --> Retry : fail
+  Idle --> Wait : sleep
+  Done --> [*]

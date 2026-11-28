@@ -203,11 +203,12 @@ fn named_fans_are_clean() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Over every flowchart fixture and sample, doubled lines and ends crossing
-/// by their node never exceed `baseline-fans.txt` (`doubled,crossing`).
+/// Over every flowchart and state fixture and sample, doubled lines and
+/// ends crossing by their node never exceed `baseline-fans.txt`
+/// (`doubled,crossing`).
 #[test]
 fn flowchart_fans_stay_apart() {
-    let current: Vec<(String, String)> = graph_sources(&["flowchart"])
+    let current: Vec<(String, String)> = graph_sources(&["flowchart", "state"])
         .into_iter()
         .map(|(name, src)| {
             let svg = render(&src).unwrap_or_else(|e| panic!("{name}: {e}"));

@@ -58,6 +58,23 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
         .map(|v| w.loops.get(&v).map_or(0.0, |l| (w.w[v] - l.0 .0) / 2.0))
         .collect();
     let labelled = w.label_row.contains(&true);
+    let boxed = if labelled {
+        boxed_neighbours(w)
+    } else {
+        Vec::new()
+    };
+    // A label row's dummy and its two ends (a row dummy sits mid-chain).
+    let row_ends: Vec<Vec<usize>> = if labelled {
+        (0..n)
+            .map(|v| {
+                let ins = w.in_e[v].iter().map(|&e| w.edges[e].src);
+                ins.chain(w.out_e[v].iter().map(|&e| w.edges[e].dst))
+                    .collect()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     // Phase 2: iteratively pull each node toward the median of its adjacent-layer
     // neighbors, clamped to the same-layer non-overlap interval. Sweep down then up.
@@ -73,11 +90,11 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                 (0..w.layers.len() - 1).rev().collect()
             };
             for li in layer_order {
-                let layer = w.layers[li].clone();
+                let layer = &w.layers[li];
                 let row = w.label_row.get(li).copied().unwrap_or(false);
                 for (i, &v) in layer.iter().enumerate() {
                     let target = if row {
-                        match row_target(w, &x, &pad, v, node_gap) {
+                        match row_target(w, &x, (&pad, &boxed), &row_ends[v], node_gap) {
                             Some(t) => t,
                             None => continue,
                         }
@@ -205,32 +222,49 @@ fn follow_rows(w: &Work, x: &mut [f64], pad: &[f64], node_gap: f64) {
 /// the end, clear of the nodes beside it in its layer by half a node gap),
 /// so the half-gap run from the label into an end never cuts through its
 /// neighbour; where the ends' corridors do not meet, half-way between them.
-fn row_target(w: &Work, x: &[f64], pad: &[f64], v: usize, node_gap: f64) -> Option<f64> {
-    let ends: Vec<usize> = w.in_e[v]
-        .iter()
-        .map(|&e| w.edges[e].src)
-        .chain(w.out_e[v].iter().map(|&e| w.edges[e].dst))
-        .collect();
+/// Per node, the nearest neighbours in its layer that have a box (edge
+/// dummies take no room), left and right; fixed while coordinates are set.
+pub(super) fn boxed_neighbours(w: &Work) -> Vec<[Option<usize>; 2]> {
+    let mut out = vec![[None; 2]; w.node_count()];
+    for layer in &w.layers {
+        let mut last = None;
+        for &v in layer {
+            out[v][0] = last;
+            if w.w[v] > 0.0 {
+                last = Some(v);
+            }
+        }
+        let mut last = None;
+        for &v in layer.iter().rev() {
+            out[v][1] = last;
+            if w.w[v] > 0.0 {
+                last = Some(v);
+            }
+        }
+    }
+    out
+}
+
+fn row_target(
+    w: &Work,
+    x: &[f64],
+    (pad, boxed): (&[f64], &[[Option<usize>; 2]]),
+    ends: &[usize],
+    node_gap: f64,
+) -> Option<f64> {
     if ends.is_empty() {
         return None;
     }
     let t = ends.iter().map(|&u| x[u] - pad[u]).sum::<f64>() / ends.len() as f64;
     let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
-    for &u in &ends {
-        let layer = &w.layers[w.rank[u]];
-        let i = w.pos[u];
-        // The nearest neighbour with a box: edge dummies take no room.
-        let boxed = |n: &&usize| w.w[**n] > 0.0;
-        let side = |j: Option<&usize>, dir: f64| {
-            j.map_or(dir * f64::INFINITY, |&n| {
+    for &u in ends {
+        let side = |j: Option<usize>, dir: f64| {
+            j.map_or(dir * f64::INFINITY, |n| {
                 x[n] - dir * (w.w[n] / 2.0 + node_gap / 2.0)
             })
         };
-        lo = lo.max(side(layer[..i].iter().rev().find(boxed), -1.0));
-        hi = hi.min(side(
-            layer.get(i + 1..).and_then(|r| r.iter().find(boxed)),
-            1.0,
-        ));
+        lo = lo.max(side(boxed[u][0], -1.0));
+        hi = hi.min(side(boxed[u][1], 1.0));
     }
     // No common corridor: half-way between the two keeps both runs off the
     // corners as far as either can be.

@@ -42,6 +42,13 @@ pub(super) fn transition_line(
         Some(flow) if tr.from != tr.to && pts.len() > 2 => square_head(pts, &end, flow),
         _ => pts.clone(),
     };
+    // A squared head ends off the centre, on its own column: clipped
+    // toward that end, it meets the face square-on.
+    if pts.len() != route.map_or(0, Vec::len) && route.is_some() {
+        if let Some(&last) = pts.last() {
+            end.center = last;
+        }
+    }
     Some(clip_polyline(
         &pts,
         |p| clip_end(p, &start),
@@ -52,25 +59,43 @@ pub(super) fn transition_line(
 /// How far off its flow face a squared end turns toward its route.
 const SQUARE_RUN: f64 = 16.0;
 
-/// A routed transition whose head's last waypoint lies a rank away along
-/// the `flow` axis gets a waypoint square off the target's flow face, so the
-/// arrow meets it head-on rather than at a slant onto a side face, which a
-/// labelled self-loop keeps for itself (#404). The bare start keeps its ray.
+/// For a target with a labelled self-loop (#404): a routed transition whose
+/// head would land on a side face, which the loop keeps for itself, and
+/// whose last waypoint lies a rank away along the `flow` axis gets a
+/// waypoint square off the target's flow face — at the cross position the
+/// head would have landed at, kept a corner's margin inside the face — so
+/// it meets that face head-on. A composite target is left alone.
 fn square_head(pts: &[(f64, f64)], end: &StateEndClip, flow: usize) -> Vec<(f64, f64)> {
-    let ax = |p: (f64, f64), a: usize| if a == 0 { p.0 } else { p.1 };
-    let at = |c: (f64, f64), f: f64| if flow == 0 { (f, c.1) } else { (c.0, f) };
-    let off = |n: &StateEndClip, toward: (f64, f64)| {
-        let (c, half) = (ax(n.center, flow), ax(n.size, flow) / 2.0);
-        let d = ax(toward, flow) - c;
-        (d.abs() > half + 2.0 * SQUARE_RUN)
-            .then(|| at(n.center, c + d.signum() * (half + SQUARE_RUN)))
-    };
     let n = pts.len();
+    if end.kind.is_none() {
+        return pts.to_vec();
+    }
+    let ax = |p: (f64, f64), a: usize| if a == 0 { p.0 } else { p.1 };
+    let cross = 1 - flow;
+    let toward = pts[n - 2];
+    let hit = clip_end(toward, end);
+    let (c, half) = (ax(end.center, flow), ax(end.size, flow) / 2.0);
+    let (cc, chalf) = (ax(end.center, cross), ax(end.size, cross) / 2.0);
+    let d = ax(toward, flow) - c;
+    // On the flow face already, or no room for the square run: as it was.
+    let on_side = (ax(hit, cross) - cc).abs() >= chalf - 0.5;
+    if !on_side || d.abs() <= half + 2.0 * SQUARE_RUN {
+        return pts.to_vec();
+    }
+    let margin = (chalf - SQUARE_MARGIN).max(0.0);
+    let x = cc + (ax(hit, cross) - cc).clamp(-margin, margin);
+    let f = c + d.signum() * (half + SQUARE_RUN);
     let mut out = pts[..n - 1].to_vec();
-    out.extend(off(end, pts[n - 2]));
-    out.push(pts[n - 1]);
+    out.push(if flow == 0 { (f, x) } else { (x, f) });
+    // The end itself moves to that cross position, so the head is clipped
+    // square onto the face there.
+    let last = pts[n - 1];
+    out.push(if flow == 0 { (last.0, x) } else { (x, last.1) });
     out
 }
+
+/// How far inside a face's corners a squared head lands.
+const SQUARE_MARGIN: f64 = 10.0;
 
 /// Draws a transition's clipped polyline.
 pub(super) fn draw_transition(svg: &mut SvgBuilder, clipped: &[(f64, f64)], theme: &Theme) {

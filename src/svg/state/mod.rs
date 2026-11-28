@@ -185,17 +185,25 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     let shift_x = (CANVAS_PAD - min_x).max(0.0);
     let shift_y = (CANVAS_PAD - min_y).max(0.0);
     type Pts = Vec<(f64, f64)>;
-    // With labels laid out, routed transitions meet their flow faces square.
-    let square = (!set.labels.is_empty()).then_some(usize::from(matches!(
+    // A state with a labelled self-loop keeps its side face for the loop:
+    // routed heads that would land there meet a flow face square instead.
+    let flow = usize::from(matches!(
         dir,
         FlowDirection::TopDown | FlowDirection::BottomTop
-    )));
+    ));
+    let looped: HashSet<&str> = d
+        .transitions
+        .iter()
+        .filter(|t| t.from == t.to && t.label.is_some())
+        .map(|t| t.to.as_str())
+        .collect();
     let line = |k: usize,
                 tr: &StateTransition,
                 pos: &HashMap<NodeId, (f64, f64)>,
                 boxes: &HashMap<String, (f64, f64, f64, f64)>,
                 routed: &HashMap<RouteKey, Pts>| {
         let route = keys[k].and_then(|key| routed.get(&key));
+        let square = looped.contains(tr.to.as_str()).then_some(flow);
         transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, square)
     };
     let drawn = d

@@ -172,8 +172,16 @@ on labels-long (every label shown), else per fixture against
 ends sharing a point do not run doubled (within 6px for 30px past the first
 20px) and that ends on one node do not cross within 30px of it — strict on
 the named fans, else per fixture against `baseline-fans.txt`
-(`doubled,crossing`; parallel edges between the same two nodes, one route
-drawn more than once, are not doubled). `graph_sources` reads a file's
+(`doubled,crossing`; flowchart and state; parallel edges between the
+same two nodes, one route drawn more than once, are not doubled). Every
+label and fan baseline is at or below master's count, except three kept
+above it on purpose: `state/06-history-shallow-and-deep` labels (7
+overlaps against 6 — the extra ones sit on edges to a composite, which
+the layout does not see yet, #397), `labeltangle` fans (12 crossing ends
+against 0 — master drew all twenty parallel edges as one line, which
+cannot cross; its labels went from 92 overlaps to 0) and
+`d403-invis-labels` fans (one doubled pair against none — two bare ends
+leave one point almost the same way; parting them makes a crossing). `graph_sources` reads a file's
 kind past frontmatter, `%%{init}%%` and `%%` comments. `edge_through.rs` counts class/state/ER/requirement
 edges through nodes they do not end on, never more than master
 (`baseline-through.txt`). `baseline-grazes.txt` keeps master's
@@ -397,8 +405,10 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   square to the face (`LOOP_OUT`, longer than a marker, as two collinear
   waypoints so a basis curve stays straight under the head), and the route
   ends at the node's centre column *on that run's line*, so every renderer
-  — clipping toward that end point — lands it square on the face. One
-  node's loop ends sit up to a marker + 4 apart, closer on a short face. Class and ER take a route's first
+  — clipping toward that end point — lands it square on the face. A
+  loop's ends sit close about the face's middle (a lone loop stays compact,
+  its head off the corner); each further loop sits further out and runs
+  the other way round, so heads land on alternate halves of the face. Class and ER take a route's first
   and last points as the node centres when clipping, so every self-loop route
   — a plain one starts on the top face — is set to start and end there
   (`graph_edges::centre_loops`, plain loops only). The canvas holds every placed label
