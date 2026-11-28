@@ -1,0 +1,197 @@
+//! Edge-label sweeps (#404): the layout gives every label room of its own,
+//! so over every graph-diagram fixture and gallery sample no label overlaps
+//! another label, a node or a marker, and no edge runs under another edge's
+//! label. Where a fixture cannot be made clean the count may only drop
+//! from `baseline-labels.txt` (`EDGE_BASELINE_WRITE=1` rewrites it).
+
+use mermaid_svg::render;
+
+use crate::edge_canvas::{baseline, GRAPH};
+use crate::edge_ends::graph_sources;
+use crate::svg_read::{drawn, labels, markers, nodes, Drawn, Label, Pt};
+
+type Box4 = (f64, f64, f64, f64);
+
+/// Whether two boxes overlap by more than 1px both ways.
+fn overlap(a: Box4, b: Box4) -> bool {
+    a.0.max(b.0) + 1.0 < a.2.min(b.2) && a.1.max(b.1) + 1.0 < a.3.min(b.3)
+}
+
+/// Whether `p` lies inside `b` shrunk by `m` on every side.
+fn inside(b: Box4, p: Pt, m: f64) -> bool {
+    p.0 > b.0 + m && p.0 < b.2 - m && p.1 > b.1 + m && p.1 < b.3 - m
+}
+
+fn dist(a: Pt, b: Pt) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// The stretch of an edge's curve under its marker at each marked end.
+fn marker_runs(svg: &str, edges: &[Drawn]) -> Vec<Vec<Pt>> {
+    let reach = markers(svg);
+    let mut out = Vec::new();
+    for e in edges {
+        for (which, m) in e.marks.iter().enumerate() {
+            let Some(r) = m.as_ref().and_then(|m| reach.get(m)) else {
+                continue;
+            };
+            let len = r.0.max(r.1) * e.stroke.max(1.0);
+            let tip = if which == 0 {
+                e.curve[0]
+            } else {
+                e.curve[e.curve.len() - 1]
+            };
+            out.push(
+                e.curve
+                    .iter()
+                    .copied()
+                    .filter(|&p| dist(p, tip) <= len)
+                    .collect(),
+            );
+        }
+    }
+    out
+}
+
+/// Label pairs that overlap, plus labels over a node or a marker.
+pub(crate) fn label_overlaps(svg: &str) -> usize {
+    let ls = labels(svg);
+    let ns = nodes(svg);
+    let runs = marker_runs(svg, &drawn(svg));
+    let pairs = (0..ls.len())
+        .flat_map(|i| (i + 1..ls.len()).map(move |j| (i, j)))
+        .filter(|&(i, j)| overlap(ls[i].0, ls[j].0))
+        .count();
+    let on_nodes: usize = ls
+        .iter()
+        .map(|l| ns.iter().filter(|n| overlap(l.0, n.b)).count())
+        .sum();
+    let on_marks: usize = ls
+        .iter()
+        .map(|l| {
+            let on = |r: &&Vec<Pt>| r.iter().any(|&p| inside(l.0, p, 1.0));
+            runs.iter().filter(on).count()
+        })
+        .sum();
+    pairs + on_nodes + on_marks
+}
+
+/// Points every 2px or less along a polyline.
+fn walk(c: &[Pt]) -> impl Iterator<Item = Pt> + '_ {
+    c.windows(2).flat_map(|w| {
+        let n = (dist(w[0], w[1]) / 2.0).ceil().max(1.0) as usize;
+        (0..=n).map(move |k| {
+            let t = k as f64 / n as f64;
+            (
+                w[0].0 + (w[1].0 - w[0].0) * t,
+                w[0].1 + (w[1].1 - w[0].1) * t,
+            )
+        })
+    })
+}
+
+/// The edge a label belongs to: the one whose curve passes nearest its
+/// centre.
+fn owner(l: &Label, edges: &[Drawn]) -> Option<usize> {
+    let c = ((l.0 .0 + l.0 .2) / 2.0, (l.0 .1 + l.0 .3) / 2.0);
+    let near = |e: &Drawn| {
+        walk(&e.curve)
+            .map(|p| dist(p, c))
+            .fold(f64::INFINITY, f64::min)
+    };
+    (0..edges.len()).min_by(|&a, &b| near(&edges[a]).total_cmp(&near(&edges[b])))
+}
+
+/// Edges that run under another edge's label (2px inside its box).
+pub(crate) fn under_labels(svg: &str) -> usize {
+    let edges = drawn(svg);
+    labels(svg)
+        .iter()
+        .map(|l| {
+            let own = owner(l, &edges);
+            let under = |(i, e): &(usize, &Drawn)| {
+                Some(*i) != own && walk(&e.curve).any(|p| inside(l.0, p, 2.0))
+            };
+            edges.iter().enumerate().filter(under).count()
+        })
+        .sum()
+}
+
+/// The repros the issue names: no label overlaps anything there.
+#[test]
+fn repro_labels_overlap_nothing() {
+    let names = ["classall.mmd", "f2.mmd", "k8s.mmd", "labels-long.mmd"];
+    let mut bad = Vec::new();
+    for (name, src) in graph_sources(&GRAPH)
+        .into_iter()
+        .filter(|(n, _)| names.contains(&n.as_str()) || n == "requirement/04-all-relation-kinds")
+    {
+        let svg = render(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let n = label_overlaps(&svg);
+        if n > 0 {
+            bad.push(format!("{name}: {n}"));
+        }
+    }
+    assert!(bad.is_empty(), "label overlaps:\n{}", bad.join("\n"));
+}
+
+/// Every label of labels-long is drawn, and none hides another.
+#[test]
+fn labels_long_hides_no_label() {
+    let src = crate::svg_read::fixture("labels-long");
+    let svg = render(&src).expect("renders");
+    let ls = labels(&svg);
+    assert_eq!(ls.len(), 6);
+    for (i, a) in ls.iter().enumerate() {
+        for b in &ls[i + 1..] {
+            assert!(!overlap(a.0, b.0), "{} hides {}", a.1, b.1);
+        }
+    }
+}
+
+/// Over every graph fixture and sample: label overlaps and edges under a
+/// foreign label, each never above its baseline (`overlaps,under`).
+#[test]
+fn graph_labels_stay_clear() {
+    let current: Vec<(String, String)> = graph_sources(&GRAPH)
+        .into_iter()
+        .map(|(name, src)| {
+            let svg = render(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
+            (
+                name,
+                format!("{},{}", label_overlaps(&svg), under_labels(&svg)),
+            )
+        })
+        .collect();
+    let base = baseline("baseline-labels.txt", &current);
+    let pair = |s: &str| -> (usize, usize) {
+        let (a, b) = s.split_once(',').unwrap_or(("0", "0"));
+        (a.parse().unwrap_or(0), b.parse().unwrap_or(0))
+    };
+    let mut bad = Vec::new();
+    for (name, now) in &current {
+        let (n, w) = (
+            pair(now),
+            pair(base.get(name).map_or("0,0", String::as_str)),
+        );
+        if n.0 > w.0 || n.1 > w.1 {
+            bad.push(format!("{name}: overlaps,under {now} (was {w:?})"));
+        }
+    }
+    assert!(bad.is_empty(), "label regressions:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn under_label_check_sees_an_edge_under_a_foreign_label() {
+    let svg = |y: f64| {
+        format!(
+            "<svg viewBox=\"0 0 200 200\"><defs></defs>\
+             <path d=\"M0 50 L200 50\" fill=\"none\" stroke-width=\"1.5\"/>\
+             <path d=\"M0 {y} L200 {y}\" fill=\"none\" stroke-width=\"1.5\"/>\
+             <rect x=\"80\" y=\"41\" width=\"40\" height=\"18\" fill=\"#e8e8e8\"/>\
+             <text x=\"100\" y=\"54\">a</text></svg>"
+        )
+    };
+    assert_eq!(under_labels(&svg(52.0)), 1);
+    assert_eq!(under_labels(&svg(90.0)), 0);
+}

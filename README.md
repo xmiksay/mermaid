@@ -203,6 +203,7 @@ help`) to list them:
 | Target | What it does |
 |---|---|
 | `make build` | Debug build (library + `mermaid-svg` binary) |
+| `make release` | Optimised build (`target/release/mermaid-svg`) |
 | `make run ARGS="…"` | Run the CLI (defaults to `--help`) |
 | `make check` | Fast typecheck of all targets |
 | `make fmt` / `make lint` | Apply formatting / fmt-check + clippy (`-D warnings`) |

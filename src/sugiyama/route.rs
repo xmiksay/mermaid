@@ -3,8 +3,9 @@
 
 use std::collections::HashMap;
 
+use super::labels::{loop_routes, LOOP_LABEL_AT};
 use super::work::{NodeKind, Work};
-use super::{Layout, NodeId};
+use super::{EdgeLabel, Layout, NodeId};
 
 pub(crate) fn build(w: &Work) -> Layout {
     let mut node_pos: HashMap<NodeId, (f64, f64)> = HashMap::new();
@@ -14,14 +15,21 @@ pub(crate) fn build(w: &Work) -> Layout {
     let mut max_y = f64::NEG_INFINITY;
 
     for (i, k) in w.kinds.iter().enumerate() {
-        if let NodeKind::Real(id) = k {
-            node_pos.insert(*id, (w.x[i], w.y[i]));
-            let (hw, hh) = (w.w[i] / 2.0, w.h[i] / 2.0);
-            min_x = min_x.min(w.x[i] - hw);
-            max_x = max_x.max(w.x[i] + hw);
-            min_y = min_y.min(w.y[i] - hh);
-            max_y = max_y.max(w.y[i] + hh);
+        let real = match k {
+            NodeKind::Real(id) => Some(*id),
+            NodeKind::Dummy if w.label_of[i].is_some() => None,
+            NodeKind::Dummy => continue,
+        };
+        if let Some(id) = real {
+            // A node widened for labelled loops sits at the left of its room.
+            let own_w = w.loops.get(&i).map_or(w.w[i], |l| l.0 .0);
+            node_pos.insert(id, (w.x[i] - (w.w[i] - own_w) / 2.0, w.y[i]));
         }
+        let (hw, hh) = (w.w[i] / 2.0, w.h[i] / 2.0);
+        min_x = min_x.min(w.x[i] - hw);
+        max_x = max_x.max(w.x[i] + hw);
+        min_y = min_y.min(w.y[i] - hh);
+        max_y = max_y.max(w.y[i] + hh);
     }
 
     // Group internal edges by their original-edge index.
@@ -38,11 +46,32 @@ pub(crate) fn build(w: &Work) -> Layout {
 
     let mut edge_points: HashMap<(NodeId, NodeId), Vec<(f64, f64)>> = HashMap::new();
     let mut edge_polylines: Vec<Vec<(f64, f64)>> = vec![Vec::new(); w.original_edges.len()];
+    let mut edge_labels: Vec<Option<EdgeLabel>> = vec![None; w.original_edges.len()];
+    for (&n, _) in w.loops.iter() {
+        let NodeKind::Real(id) = w.kinds[n] else {
+            continue;
+        };
+        let Some(&c) = node_pos.get(&id) else {
+            continue;
+        };
+        for (i, pts) in loop_routes(w, n, c) {
+            let center = pts[LOOP_LABEL_AT];
+            edge_labels[i] = Some(EdgeLabel {
+                at: LOOP_LABEL_AT,
+                center,
+            });
+            edge_polylines[i] = pts;
+        }
+    }
     for (orig_idx, &(orig_u, orig_v)) in w.original_edges.iter().enumerate() {
         if w.self_loop[orig_idx] {
+            if edge_labels[orig_idx].is_some() {
+                continue;
+            }
             if let Some(&(cx, cy)) = node_pos.get(&orig_u) {
                 let real_i = w.real_idx[&orig_u];
-                let h = w.h[real_i] / 2.0;
+                let own_h = w.loops.get(&real_i).map_or(w.h[real_i], |l| l.0 .1);
+                let h = own_h / 2.0;
                 let waypoints = vec![
                     (cx, cy - h),
                     (cx + 40.0, cy - h - 40.0),
@@ -70,14 +99,46 @@ pub(crate) fn build(w: &Work) -> Layout {
             chain.push(*d);
         }
 
-        let mut waypoints: Vec<(f64, f64)> = chain.iter().map(|&n| (w.x[n], w.y[n])).collect();
+        let mut waypoints: Vec<(f64, f64)> = Vec::with_capacity(chain.len() + 2);
+        let mut at = None;
+        for &n in &chain {
+            let (x, y) = (w.x[n], w.y[n]);
+            if w.label_of[n] == Some(orig_idx) {
+                // A basis curve passes through a waypoint only between two
+                // symmetric neighbours: these run it straight across the
+                // label row, through the label's centre.
+                let h = w.h[n] / 2.0;
+                waypoints.extend([(x, y - h), (x, y), (x, y + h)]);
+                at = Some(waypoints.len() - 2);
+            } else {
+                waypoints.push((x, y));
+            }
+        }
         if w.reversed[orig_idx] {
             waypoints.reverse();
+            at = at.map(|k| waypoints.len() - 1 - k);
         }
         edge_polylines[orig_idx] = waypoints.clone();
+        if let Some(at) = at {
+            edge_labels[orig_idx] = Some(EdgeLabel {
+                at,
+                center: waypoints[at],
+            });
+            continue;
+        }
         edge_points.insert((orig_u, orig_v), waypoints);
     }
 
+    let mut pairs: HashMap<(NodeId, NodeId), usize> = HashMap::new();
+    for &e in &w.original_edges {
+        *pairs.entry(e).or_default() += 1;
+    }
+    let own_route: Vec<bool> = (0..w.original_edges.len())
+        .map(|i| {
+            edge_labels[i].is_some()
+                || (pairs[&w.original_edges[i]] > 1 && edge_polylines[i].len() > 2)
+        })
+        .collect();
     bow_opposite_pairs(&mut edge_points);
 
     let width = if min_x.is_finite() {
@@ -95,6 +156,8 @@ pub(crate) fn build(w: &Work) -> Layout {
         node_pos,
         edge_points,
         edge_polylines,
+        edge_labels,
+        own_route,
         width,
         height,
     }
@@ -159,6 +222,7 @@ mod tests {
             nodes: nodes.to_vec(),
             edges: edges.to_vec(),
             node_size,
+            ..Graph::default()
         };
         let mut w = Work::from_input(&g).unwrap();
         cycle::remove(&mut w);

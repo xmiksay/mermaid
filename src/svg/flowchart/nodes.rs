@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::parse::{FlowNode, FlowchartDiagram, NodeShape, Style, Subgraph};
-use crate::sugiyama::NodeId;
+use crate::sugiyama::{NodeId, RouteKey};
 
 use crate::svg::builder::{fnum, split_label_lines, SvgBuilder};
 use crate::svg::interact::{close_click, open_click};
@@ -352,7 +352,7 @@ pub(super) fn resolve_subgraph_overlaps(
     d: &FlowchartDiagram,
     id_to_u32: &HashMap<String, NodeId>,
     pos: &mut HashMap<NodeId, (f64, f64)>,
-    edge_pts: &mut HashMap<(NodeId, NodeId), Vec<(f64, f64)>>,
+    edge_pts: &mut HashMap<RouteKey, Vec<(f64, f64)>>,
     node_sizes: &[(f64, f64)],
 ) {
     if d.subgraphs.len() < 2 {
@@ -426,7 +426,7 @@ pub(super) fn resolve_subgraph_overlaps(
     // pre-shift positions); fall back to a straight line between the new
     // endpoints, matching `apply_local_directions`'s handling of the same case.
     let all_members: HashSet<NodeId> = member_sets.iter().flatten().copied().collect();
-    for (&(a, b), pts) in edge_pts.iter_mut() {
+    for (&(a, b, _), pts) in edge_pts.iter_mut() {
         if all_members.contains(&a) != all_members.contains(&b) {
             if let (Some(&pa), Some(&pb)) = (pos.get(&a), pos.get(&b)) {
                 *pts = vec![pa, pb];
@@ -440,7 +440,7 @@ fn translate_cluster(
     dx: f64,
     dy: f64,
     pos: &mut HashMap<NodeId, (f64, f64)>,
-    edge_pts: &mut HashMap<(NodeId, NodeId), Vec<(f64, f64)>>,
+    edge_pts: &mut HashMap<RouteKey, Vec<(f64, f64)>>,
 ) {
     for &u in members {
         if let Some(p) = pos.get_mut(&u) {
@@ -448,7 +448,7 @@ fn translate_cluster(
             p.1 += dy;
         }
     }
-    for (&(a, b), pts) in edge_pts.iter_mut() {
+    for (&(a, b, _), pts) in edge_pts.iter_mut() {
         if members.contains(&a) && members.contains(&b) {
             for p in pts.iter_mut() {
                 p.0 += dx;

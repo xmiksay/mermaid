@@ -1,5 +1,5 @@
 use super::*;
-use crate::parse::{ReqElement, ReqRelation, Requirement};
+use crate::parse::{ReqElement, ReqRelation, ReqRelationKind, Requirement};
 
 #[test]
 fn produces_svg() {

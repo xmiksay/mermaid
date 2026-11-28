@@ -49,9 +49,10 @@ drawing both use them.
   arc; its lead-in lies on that same ray. Afterwards `nudge_round_tips` —
   on every edge except self-loops, master-route edges included — turns an
   end that would land within both half-widths + 4 of an earlier,
-  different-kind end on the same node around the centre in 1° steps until
-  clear (nearest angle first, up to 90°), its lead-in following onto the
-  line to its neighbour. Placed tips are bucketed by kind and angle, so each
+  different-kind end on the same node — or a bare end within 8px of an
+  earlier bare one, which would run doubled with it (#404) — around the
+  centre in 1° steps until clear (nearest angle first, up to 90°), its
+  lead-in following onto the line to its neighbour. Placed tips are bucketed by kind and angle, so each
   step checks only nearby tips of another kind. Heads are placed before bare
   line ends, so a line turns away from a head, never the reverse. Same-kind
   tips may coincide.
@@ -61,12 +62,22 @@ drawing both use them.
   toward an unmarked end to make room; a gap too tight for both lead-ins draws
   straight. Unmarked ends get no lead-in. The stroke width comes from
   `linkStyle` only when it is a finite number ≥ 0 (`EdgeIn::stroke`).
-- **Slots by kind** (`src/svg/flowchart/slots.rs`, rect-like nodes). Ends on
-  one face of one node are grouped by kind: the marker (arrow / circle / cross) or bare.
-  Same-kind ends coincide, as upstream (fan-ins meet in one arrowhead).
-  Different kinds sit side by side, centred on the face, neighbours half of
-  each one's marker width + 4 apart, ordered by the mean cross coordinate
-  their edges come from so they do not cross. Different kinds are never
+- **Slots by run** (`src/svg/flowchart/slots.rs`, rect-like nodes; #404).
+  The movable ends on one face of one node are sorted by the cross
+  coordinate their edges come from, and each run of one kind (the marker —
+  arrow / circle / cross — or bare) in that order takes one slot, so lines
+  do not cross by the node. Ends of one marker in a run coincide, as
+  upstream (fan-ins meet in one arrowhead); a run of several **bare** ends
+  instead spreads over its slot (10px apart, less on a narrow face), and
+  their two-point edges' S bends are **staggered** (`approach.rs`,
+  `bend_toward`): on each side of the fanning node the farther an edge heads
+  out the nearer the node it bends, 8px a step, so a fan reads as a comb and
+  never runs doubled. When a face is too narrow to hold its runs without
+  their markers overlapping (half a marker each side), the ends group by
+  kind instead, ordered by the mean of where they come from: lines crossing
+  by the node read better than heads on top of each other (manyk). Slots sit
+  side by side, centred on the face, neighbours half of each one's marker
+  width + 4 apart. Different kinds are never
   stacked, and no tip ever leaves its node: on a face too narrow the spacing
   is compressed as far as needed to keep every slot centre 4px inside the
   face's corners, so markers wider than the face overlap rather than detach
@@ -176,6 +187,24 @@ its new ones added, as the scene does with markers).
   (`Scene::keeps_clear`), so it cannot undo a detour.
   Iteration is in edge and node order, so output is deterministic. The
   label polyline becomes the detoured control points.
+- **Labels (#404).** A label the layout placed is a waypoint of its edge
+  (the route's label point, `EdgeIn::pin`) and an obstacle to every other
+  edge: the label rects join the scene as rect nodes, owned only by their
+  own edge (`DetourEdge::label`), so a detour treats a foreign label like a
+  node it may not run through or graze. A candidate is rejected unless it
+  keeps the label waypoint and its drawn curve still passes through the
+  label's box (`keeps_label`), so a detour never removes or moves a label.
+
+## Edge labels (#404)
+
+Each labelled edge passes its label size to the layout, which gives it a
+label dummy in a label row (see the architecture reference); the label is
+drawn at that point (`EdgePath::pin`, shifted with the canvas) and takes no
+part in the midpoint nudging. Edges the layout does not route — to a
+subgraph, or one whose route a local `direction` or a moved subgraph
+rebuilt — keep the midpoint placement. A labelled edge keeps its own route
+(`RouteKey` with its index), so it is never `paired` with its opposite: the
+two already run through separate dummies.
 
 ## Canvas & subgraph frame sizing
 

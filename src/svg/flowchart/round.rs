@@ -2,8 +2,9 @@
 //! each is clipped on the ray from its neighbouring control point toward the
 //! centre, as upstream does, so arrows spread around the shape by where they
 //! come from. Afterwards, on every edge except self-loops (master-route ones
-//! included), different-kind ends that would land on each other are turned
-//! apart around the centre in 1° steps until clear.
+//! included), different-kind ends that would land on each other — and two
+//! bare line ends, which would run doubled — are turned apart around the
+//! centre in 1° steps until clear.
 
 use std::collections::BTreeMap;
 
@@ -14,6 +15,10 @@ use super::route::{EdgePath, Pt};
 
 /// Gap kept between two different-kind heads, beyond their half-widths.
 const HEAD_MARGIN: f64 = 4.0;
+/// Gap kept between two bare line ends.
+const BARE_APART: f64 = 8.0;
+/// The kind of a bare end.
+const BARE: u32 = 0;
 /// The furthest a tip is turned around its node to clear another head.
 const MAX_TURN_DEG: u32 = 90;
 
@@ -44,10 +49,11 @@ pub(super) struct RoundEnd<'a> {
 }
 
 /// Turn each round-node end that would land within both half-widths plus a
-/// margin of an earlier, different-kind end on the same node around the
+/// margin of an earlier, different-kind end on the same node (a bare end:
+/// within `BARE_APART` of an earlier bare one) around the
 /// centre in 1° steps until clear (up to 90°, nearest angle first). Marked
 /// heads are placed before bare line ends, so a line never leaves from a
-/// head's tip. Its lead-in moves along onto the new ray. Same-kind tips may
+/// head's tip. Its lead-in moves along onto the new ray. Same-kind heads may
 /// coincide. Self-loops keep their shape. A turn whose new end span `clear`
 /// rejects (edge, tip, the point past its lead-in) is passed over.
 pub(super) fn nudge_round_tips(
@@ -162,18 +168,25 @@ impl Placed {
     fn clash(&self, end: &RoundEnd, t: Pt) -> Option<(Pt, f64)> {
         let b = self.bucket(t) as i64;
         for (k, by_angle) in self.tips.iter().enumerate() {
-            if k as u32 == end.kind {
+            // Bare lines leaving one point would run doubled (#404).
+            let bare = k as u32 == BARE && end.kind == BARE;
+            if k as u32 == end.kind && !bare {
                 continue;
             }
-            let clear = (self.widest[k] + end.width) / 2.0 + HEAD_MARGIN;
+            let gap = |w: f64| {
+                if bare {
+                    BARE_APART
+                } else {
+                    (w + end.width) / 2.0 + HEAD_MARGIN
+                }
+            };
+            let clear = gap(self.widest[k]);
             let reach = 2.0 * (clear / (2.0 * self.inner)).min(1.0).asin().to_degrees();
             let span = (reach.ceil() as i64 + 1).min(BUCKETS as i64 / 2);
             for step in 0..=span {
                 for b in [b + step, b - step] {
                     let tips = &by_angle[b.rem_euclid(BUCKETS as i64) as usize];
-                    let hit = tips
-                        .iter()
-                        .find(|(p, w)| dist(*p, t) < (w + end.width) / 2.0 + HEAD_MARGIN);
+                    let hit = tips.iter().find(|(p, w)| dist(*p, t) < gap(*w));
                     if let Some(&hit) = hit {
                         return Some(hit);
                     }
@@ -277,6 +290,7 @@ mod tests {
             ctrl,
             curve: EdgeCurve::Basis,
             style: resolve_edge_style(&Vec::new(), None),
+            pin: None,
         })
     }
 

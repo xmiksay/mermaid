@@ -170,6 +170,9 @@ impl Search<'_, '_, '_> {
     /// Judge the candidate `ctrl`, which moves the curve `shift` aside.
     pub(super) fn assess(&self, r: &Round, ctrl: Vec<Pt>, shift: f64, bound: f64) -> Verdict {
         let s = drawn(&ctrl, self.curve, &|b| self.scene.near_any(b, NEAR_ANY));
+        if !self.edge.keeps_label(&ctrl, &s) {
+            return Verdict::No;
+        }
         // Only the stretch that changed can hit anything new; the node
         // being passed must not be hit in what did not change.
         let (pre, post) = shared(r.samples, &s);

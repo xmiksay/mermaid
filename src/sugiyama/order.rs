@@ -220,6 +220,7 @@ mod tests {
             nodes: nodes.to_vec(),
             edges: edges.to_vec(),
             node_size,
+            ..Graph::default()
         };
         let mut w = Work::from_input(&g).unwrap();
         super::super::cycle::remove(&mut w);

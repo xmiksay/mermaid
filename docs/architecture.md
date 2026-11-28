@@ -30,6 +30,8 @@ src/
 ├── svg/             Diagram AST → SVG string
 │   ├── mod.rs       render*/render_diagram* dispatchers, RenderError, pub Theme
 │   ├── builder/    string-based SVG writer (escape, fnum, SvgBuilder, def_arrow_marker, curves, text)
+│   ├── graph_edges.rs  what the graph renderers hand the layout about edges (EdgeSet:
+│   │                label sizes, layout index, RouteKey routes, label points, #404)
 │   ├── geometry.rs  shared edge-clip (clip_rect/circle/rhombus, clip_polyline, clip_rect_ends), polyline_midpoint, fit_edges (viewBox)
 │   ├── color.rs     readable_text_color: contrast-aware label color for filled shapes
 │   ├── label.rs     decode_label: `#…;` entity codes (markdown emphasis → markup.rs)
@@ -43,7 +45,8 @@ src/
 │   ├── interact.rs  shared click/link wrappers (open_click/close_click)
 │   ├── sankey_layout.rs  d3-sankey column assignment + ordering relaxation
 │   ├── {sequence,flowchart,state,class,c4,block,timeline}/  multi-file per-diagram renderers (mod + submodules)
-│   │                flowchart/ edge geometry: route.rs (control points), slots.rs (face slots),
+│   │                flowchart/ edge geometry: route.rs (control points), approach.rs
+│   │                (approach points, staggered fan bends), slots.rs (face slots),
 │   │                round.rs (round ends), detour/ (steers edges around nodes they cross, #403:
 │   │                search, cands, room, body, scene, index, lines)
 │   └── {pie,er,gantt,journey,sankey,quadrant,xychart,radar,packet,
@@ -52,7 +55,10 @@ src/
 │   ├── mod.rs       Graph/Layout/LayoutConfig/LayoutError + layout_with()
 │   │                + layout_pinned(LayerPins: nodes forced onto the first/last layer);
 │   │                LayerPins::order (fixed order of a pinned layer),
-│   │                Layout::edge_polylines (per input edge), LayoutConfig::{pull_sources,transpose}
+│   │                Layout::edge_polylines (per input edge), LayoutConfig::{pull_sources,transpose};
+│   │                Graph::edge_label (label sizes) → Layout::{edge_labels,own_route,routes,
+│   │                route_key,label_on}
+│   ├── labels.rs    label rows + label dummies, labelled self-loop room (#404)
 │   ├── tests.rs
 │   └── {cycle,layer,order,coord,route,work}.rs
 examples/render_user.rs        small one-shot example
@@ -158,7 +164,16 @@ grazes there were without detours, written with detours off, each as
 `edge:node@distance`; an edge may never come closer than that), edge labels
 are told from nodes by structure (a lone `<rect>` without a stroke width),
 not by font size, output is
-deterministic, and baselines captured before #402 guard against regressions:
+deterministic. `edge_labels.rs` (#404) checks labels over every graph
+fixture and sample: no label overlaps another label, a node or a marker, and
+no edge runs under another edge's label — strict on the issue's repros and
+on labels-long (every label shown), else per fixture against
+`baseline-labels.txt` (`overlaps,under`). `edge_fans.rs` checks that bare
+ends sharing a point do not run doubled (within 6px for 30px past the first
+20px) and that ends on one node do not cross within 30px of it — strict on
+the named fans, else per fixture against `baseline-fans.txt`
+(`doubled,crossing`). Baselines captured before #402 guard against
+regressions:
 `baseline-paths.txt` (class/ER/requirement/state edge points, compared up to
 one translation), `baseline-counts.txt`
 (flowchart sample label collisions) and `baseline-heads.txt` (flowchart
@@ -328,6 +343,37 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   `Rect` for forward compatibility.
 - Sugiyama waypoints include **endpoints** (center of src, center of dst).
   The SVG renderer clips them to the node boundary itself.
+- **Edge labels get room in the layout (#404)**, as dagre does it
+  (`src/sugiyama/labels.rs`). A caller passes each labelled edge's label size
+  (`Graph::edge_label`, by edge index, in layout space — swapped for
+  `LR`/`RL`). After ranking, each labelled edge picks a rank gap — the middle
+  one of its span (the upper of two), or one it crosses that already has a
+  row, shortest edges first — and that gap opens a **label row**: an extra
+  layer, so every edge crossing the gap gets a dummy there, and the labelled
+  edge's dummy is sized to its label. The row takes part in crossing
+  minimisation like any layer; in coordinate assignment its dummies sit at
+  the mean of their two neighbours (not a one-sided median), so a labelled
+  edge runs straight through its label, and same-layer non-overlap
+  (`node_gap`) keeps labels clear of each other and of every other edge's
+  dummy. Vertically a label row is as tall as its tallest label with half a
+  `layer_gap` either side; **gaps without a label keep their height, and a
+  graph without labels lays out exactly as before** (byte-identical output).
+  The label's waypoint gets two neighbours on the flow axis, half the label
+  either side, so a basis curve passes exactly through the label's centre
+  and runs straight across it. `Layout::edge_labels[i]` gives the waypoint
+  index and centre; a labelled edge keeps its own route (`own_route`, also
+  set for parallel edges routed through dummies, which `edge_points` would
+  collapse onto one polyline) under the `RouteKey` `(u, v, Some(i))`, and
+  `Layout::routes()` returns every route by key. Renderers move routes by key
+  (subgraph transposes, region stacking, namespace pushes) and read the label
+  point back with `label_on`, which declines when a renderer rebuilt the
+  route (then the label falls back to the midpoint pass below). **Back
+  edges** need nothing extra: the label dummy is on the reversed chain.
+  A **labelled self-loop** widens its node's layout footprint to the right by
+  `LOOP_GAP` + the label width (later loops further out); the loop leaves the
+  right face above the label, runs down through the label's centre and back
+  in below it. Edges that the layout never sees (to a subgraph / composite
+  cluster) keep the midpoint placement.
 - **Opposite edge pairs** — when both `(u, v)` and `(v, u)` are routed, they
   otherwise share one reversed polyline, so the two curves and their labels
   collapse onto one segment (the second label sits hidden under the first,
@@ -344,8 +390,10 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   `pub(super)`, shared by every graph-shaped renderer — Flowchart, State,
   Class, ER, Block, Requirement, Architecture — plus Sequence): each renderer
   draws its edges in a two-pass shape — draw every path first, collecting a
-  `LabelSlot { polyline, size }` per labeled edge in the same order they were
-  routed, then call `layout_edge_labels(&slots)` once for the whole diagram and
+  `LabelSlot { polyline, size, at }` per labeled edge in the same order they
+  were routed (`at`: the place the layout gave the label, #404 — such a label
+  never moves; only the other label of a colliding pair does), then call
+  `layout_edge_labels(&slots)` once for the whole diagram and
   draw every label at its resolved position. The algorithm starts each label at
   its polyline's arc-length midpoint (`geometry::polyline_midpoint`) and, for up
   to 4 passes, scans every pair `(i, j)` in that same order: if their current

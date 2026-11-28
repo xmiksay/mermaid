@@ -25,6 +25,7 @@ mod gantt;
 mod gantt_date;
 mod geometry;
 mod gitgraph;
+mod graph_edges;
 mod interact;
 mod journey;
 mod kanban;

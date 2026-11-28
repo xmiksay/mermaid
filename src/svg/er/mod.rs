@@ -8,6 +8,7 @@ use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId};
 
 use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::{clip_rect_ends, fit_edges};
+use super::graph_edges::{label_size, EdgeSet};
 use super::theme::Theme;
 
 mod entity;
@@ -17,6 +18,8 @@ use entity::{draw_entity, entity_size};
 use relation::{draw_relation, CARD_MAX_REACH};
 
 const CANVAS_PAD: f64 = 24.0;
+/// Room between a cardinality glyph's reach and a label row.
+const GLYPH_CLEAR: f64 = 8.0;
 
 pub(crate) fn render(d: &ErDiagram, theme: &Theme) -> String {
     if d.entities.is_empty() {
@@ -36,11 +39,12 @@ pub(crate) fn render(d: &ErDiagram, theme: &Theme) -> String {
         .map(|(i, e)| (e.name.clone(), i as NodeId))
         .collect();
     let nodes: Vec<NodeId> = (0..d.entities.len() as NodeId).collect();
-    let edges: Vec<(NodeId, NodeId)> = d
-        .relations
-        .iter()
-        .filter_map(|r| Some((*id_to_u32.get(&r.left)?, *id_to_u32.get(&r.right)?)))
-        .collect();
+    let set = EdgeSet::new(
+        &d.relations,
+        |r| Some((*id_to_u32.get(&r.left)?, *id_to_u32.get(&r.right)?)),
+        |r| (!r.label.is_empty()).then(|| label_size(&r.label, theme.font_size)),
+        matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft),
+    );
     // Sugiyama only lays out top-down; for LR/RL swap node sizes so the
     // transposed layout reserves the right footprint (as flowchart/class do).
     let node_size_su: HashMap<NodeId, (f64, f64)> = d
@@ -59,23 +63,15 @@ pub(crate) fn render(d: &ErDiagram, theme: &Theme) -> String {
 
     let g = Graph {
         nodes,
-        edges,
+        edges: set.edges.clone(),
         node_size: node_size_su,
+        edge_label: set.labels.clone(),
     };
-    // A relation label sits centered on its edge, between the cardinality
-    // glyphs at each end (#398). The default layer gap alone doesn't reserve
-    // room for both the glyph reach *and* the label width, so tightly packed
-    // entities (e.g. `direction LR` chains) render the label overlapping the
-    // crow's-foot glyphs. Widen the gap between layers to fit the widest
-    // labeled relation's glyph clearance + label, never narrower than default.
-    let max_label_w = d
-        .relations
-        .iter()
-        .filter(|r| !r.label.is_empty())
-        .map(|r| super::metrics::text_width(&r.label, 7.0, theme.font_size) + 8.0)
-        .fold(0.0_f64, f64::max);
+    // A relation label sits on its edge between the cardinality glyphs at
+    // each end (#398). The layout gives the label its own row (#404), half a
+    // layer gap from either rank: that half has to clear the glyph reach.
     let layout_cfg = LayoutConfig {
-        layer_gap: (CARD_MAX_REACH * 2.0 + max_label_w).max(LayoutConfig::default().layer_gap),
+        layer_gap: (2.0 * (CARD_MAX_REACH + GLYPH_CLEAR)).max(LayoutConfig::default().layer_gap),
         ..LayoutConfig::default()
     };
     let layout = layout_with(&g, &layout_cfg).unwrap_or_default();
@@ -96,13 +92,12 @@ pub(crate) fn render(d: &ErDiagram, theme: &Theme) -> String {
         };
         (tx + CANVAS_PAD, ty + CANVAS_PAD)
     };
-    let drawn = layout
-        .edge_points
+    let routes = set.routes(&layout, transform);
+    let drawn = routes
         .iter()
         .filter(|(_, p)| p.len() >= 2)
-        .map(|(&(u, v), p)| {
-            let pts: Vec<(f64, f64)> = p.iter().map(|&q| transform(q)).collect();
-            curve_basis_points(&clip_rect_ends(&pts, sizes[u as usize], sizes[v as usize]))
+        .map(|(&(u, v, _), p)| {
+            curve_basis_points(&clip_rect_ends(p, sizes[u as usize], sizes[v as usize]))
         });
     let ((dx, dy), (width, height)) = fit_edges(drawn.flatten(), (width, height), CANVAS_PAD);
     let transform = move |p: (f64, f64)| {
@@ -117,23 +112,20 @@ pub(crate) fn render(d: &ErDiagram, theme: &Theme) -> String {
     // relations whose labels would collide land apart.
     let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
-    for rel in &d.relations {
-        let (Some(&u), Some(&v)) = (id_to_u32.get(&rel.left), id_to_u32.get(&rel.right)) else {
-            continue;
-        };
-        let Some(raw_pts) = layout.edge_points.get(&(u, v)) else {
+    for (k, rel) in d.relations.iter().enumerate() {
+        let Some(raw_pts) = set.key(&layout, k).and_then(|key| routes.get(&key)) else {
             continue;
         };
         if raw_pts.len() < 2 {
             continue;
         }
-        let pts: Vec<(f64, f64)> = raw_pts.iter().map(|&p| transform(p)).collect();
+        let pts: Vec<(f64, f64)> = raw_pts.iter().map(|&(x, y)| (x + dx, y + dy)).collect();
         let clipped = draw_relation(&mut svg, &pts, rel, &sizes, &id_to_u32, theme);
         if !rel.label.is_empty() && !clipped.is_empty() {
-            let w = super::metrics::text_width(&rel.label, 7.0, theme.font_size) + 8.0;
             label_slots.push(super::label_layout::LabelSlot {
                 polyline: clipped,
-                size: (w, 18.0),
+                size: label_size(&rel.label, theme.font_size),
+                at: set.label_at(&layout, k, &pts),
             });
             labels.push(&rel.label);
         }

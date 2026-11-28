@@ -42,7 +42,8 @@ pub(crate) fn assign_pinned(w: &mut Work, first: &[usize], last: &[usize], pull_
         let floor = usize::from(!first.is_empty());
         pull_sources_down(w, &topo, &first_set, &last_set, floor);
     }
-    insert_dummies(w);
+    let label_layer = super::labels::open_rows(w);
+    insert_dummies(w, &label_layer);
     rebuild_layers(w);
 }
 
@@ -105,7 +106,9 @@ fn pull_sources_down(
     }
 }
 
-fn insert_dummies(w: &mut Work) {
+/// Split every edge spanning more than one layer into a dummy chain; the
+/// dummy on an edge's `label_layer` carries its label's size.
+fn insert_dummies(w: &mut Work, label_layer: &[Option<usize>]) {
     let edge_count_snapshot = w.edges.len();
     for e_idx in 0..edge_count_snapshot {
         let e = w.edges[e_idx];
@@ -125,6 +128,12 @@ fn insert_dummies(w: &mut Work) {
         for k in 1..span {
             let d = w.add_dummy();
             w.rank[d] = w.rank[src] + k;
+            if label_layer.get(e.original).copied().flatten() == Some(w.rank[d]) {
+                if let Some((lw, lh)) = w.label[e.original] {
+                    (w.w[d], w.h[d]) = (lw, lh);
+                    w.label_of[d] = Some(e.original);
+                }
+            }
 
             if k == 1 {
                 // Rewire e_idx to src -> d.
@@ -160,6 +169,7 @@ fn rebuild_layers(w: &mut Work) {
     let n = w.node_count();
     let max_rank = w.rank.iter().copied().max().unwrap_or(0);
     w.layers = vec![Vec::new(); max_rank + 1];
+    w.label_row.resize(w.layers.len(), false);
     for v in 0..n {
         w.layers[w.rank[v]].push(v);
     }
@@ -184,6 +194,7 @@ mod tests {
             nodes: nodes.to_vec(),
             edges: edges.to_vec(),
             node_size,
+            ..Graph::default()
         };
         Work::from_input(&g).unwrap()
     }

@@ -35,7 +35,12 @@ Parser: `src/parse/requirement.rs` · Renderer: `src/svg/requirement/mod.rs`.
   stroke), and the `req-arrow` marker is a small *open* (line) chevron —
   a stroked `M1,1 L9,5 L1,9` V with no `fill`/`z` — rather than a filled
   triangle; the `contains` crossed-circle is stroked in the same edge color.
-  The relation label is drawn in upstream's `<<kind>>` form on a light-gray
+  Relations (marker defs, lines, labels) are drawn in
+  `src/svg/requirement/relations.rs`. Every relation's `<<kind>>` label has
+  its own place in the layout (a label dummy in a label row, #404), so the
+  duplicate relations between one pair (e1's verifies/satisfies) each keep
+  a route of their own and labels never stack. The relation label is drawn
+  in upstream's `<<kind>>` form on a light-gray
   background patch (`.relationshipLabelBox`, `#e8e8e8` at 0.85 opacity, no
   border/pill), not a lowercase guillemet pill.
 - Node header/body match upstream's format (`svg/requirement/mod.rs`): the header

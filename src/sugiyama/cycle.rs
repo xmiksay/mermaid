@@ -56,6 +56,7 @@ mod tests {
             nodes: nodes.to_vec(),
             edges: edges.to_vec(),
             node_size,
+            ..Graph::default()
         };
         Work::from_input(&g).unwrap()
     }

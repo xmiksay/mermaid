@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::parse::ClassDiagram;
-use crate::sugiyama::NodeId;
+use crate::sugiyama::{NodeId, RouteKey};
 
 /// Horizontal clearance kept between a namespace frame and a non-member node
 /// that had to be pushed out of it.
@@ -84,10 +84,11 @@ pub(super) fn frames(
 pub(super) fn separate_outsiders(
     d: &ClassDiagram,
     id_to_u32: &HashMap<String, NodeId>,
+    keys: &[Option<RouteKey>],
     sizes: &[(f64, f64)],
     frames: &[NsFrame],
     pos: &mut HashMap<NodeId, (f64, f64)>,
-    edge_pts: &mut HashMap<(NodeId, NodeId), Vec<(f64, f64)>>,
+    edge_pts: &mut HashMap<RouteKey, Vec<(f64, f64)>>,
 ) {
     let namespaced: HashSet<NodeId> = d
         .namespaces
@@ -126,12 +127,9 @@ pub(super) fn separate_outsiders(
     if moved.is_empty() {
         return;
     }
-    for rel in &d.relations {
-        let (Some(&a), Some(&b)) = (id_to_u32.get(&rel.from), id_to_u32.get(&rel.to)) else {
-            continue;
-        };
+    for key @ (a, b, _) in keys.iter().flatten().copied() {
         if moved.contains(&a) || moved.contains(&b) {
-            edge_pts.insert((a, b), vec![pos[&a], pos[&b]]);
+            edge_pts.insert(key, vec![pos[&a], pos[&b]]);
         }
     }
 }

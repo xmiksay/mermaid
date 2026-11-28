@@ -7,8 +7,12 @@ mod edge_canvas;
 mod edge_cross;
 #[path = "integration/edge_ends.rs"]
 mod edge_ends;
+#[path = "integration/edge_fans.rs"]
+mod edge_fans;
 #[path = "integration/edge_heads.rs"]
 mod edge_heads;
+#[path = "integration/edge_labels.rs"]
+mod edge_labels;
 #[path = "integration/flow_nodes.rs"]
 mod flow_nodes;
 #[path = "integration/svg_read.rs"]

@@ -5,7 +5,9 @@
 //!
 //! Pipeline:
 //! 1. cycle removal (DFS back-edge reversal)
-//! 2. layer assignment (longest path) + dummy node insertion
+//! 2. layer assignment (longest path), a label row in every rank gap a
+//!    labelled edge crosses, dummy node insertion (a labelled edge's dummy in
+//!    its label row is sized to the label)
 //! 3. crossing minimization (barycenter sweep)
 //! 4. horizontal coordinate assignment
 //! 5. edge routing (collect dummy positions as waypoints)
@@ -20,7 +22,22 @@ pub struct Graph {
     pub nodes: Vec<NodeId>,
     pub edges: Vec<(NodeId, NodeId)>,
     pub node_size: HashMap<NodeId, (f64, f64)>,
+    /// Label size `(w, h)` per edge index. A labelled edge gets a dummy of
+    /// that size in a label row between two ranks; a labelled self-loop gets
+    /// room beside its node. Edges without an entry reserve nothing.
+    pub edge_label: HashMap<usize, (f64, f64)>,
 }
+
+/// Where a labelled edge's label sits: waypoint `at` of its polyline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeLabel {
+    pub at: usize,
+    pub center: (f64, f64),
+}
+
+/// A route's key: its ends, plus the edge index for a labelled edge (which
+/// keeps its own route through its label, apart from parallel edges).
+pub type RouteKey = (NodeId, NodeId, Option<usize>);
 
 #[derive(Debug, Clone, Default)]
 pub struct Layout {
@@ -30,10 +47,60 @@ pub struct Layout {
     /// Polyline per input edge *index* (same order as `Graph::edges`), without
     /// the opposite-pair bow: parallel edges between one pair of nodes each
     /// keep their own dummy chain here, where `edge_points` collapses them.
-    /// Empty for a self-loop.
+    /// Empty for an unlabelled self-loop.
     pub edge_polylines: Vec<Vec<(f64, f64)>>,
+    /// Per input edge index: where its label sits, for a labelled edge.
+    /// Labelled edges are left out of `edge_points`.
+    pub edge_labels: Vec<Option<EdgeLabel>>,
+    /// Per input edge index: whether it keeps a route of its own in
+    /// [`Layout::routes`] — a labelled edge, or one of several parallel
+    /// edges routed through dummies (in `edge_points` they would share one
+    /// polyline and run doubled).
+    pub own_route: Vec<bool>,
     pub width: f64,
     pub height: f64,
+}
+
+impl Layout {
+    /// The key edge `i` from `u` to `v` is routed under in [`Layout::routes`].
+    pub fn route_key(&self, i: usize, u: NodeId, v: NodeId) -> RouteKey {
+        (
+            u,
+            v,
+            self.own_route.get(i).copied().unwrap_or(false).then_some(i),
+        )
+    }
+
+    /// Every route: `edge_points` under `(u, v, None)`, and each edge with
+    /// a route of its own under `(u, v, Some(i))`.
+    pub fn routes(&self, edges: &[(NodeId, NodeId)]) -> HashMap<RouteKey, Vec<(f64, f64)>> {
+        let mut out: HashMap<RouteKey, Vec<(f64, f64)>> = self
+            .edge_points
+            .iter()
+            .map(|(&(u, v), p)| ((u, v, None), p.clone()))
+            .collect();
+        for (i, &(u, v)) in edges.iter().enumerate() {
+            if let (Some(true), Some(p)) = (self.own_route.get(i), self.edge_polylines.get(i)) {
+                out.insert((u, v, Some(i)), p.clone());
+            }
+        }
+        out
+    }
+
+    pub fn label(&self, i: usize) -> Option<EdgeLabel> {
+        self.edge_labels.get(i).copied().flatten()
+    }
+
+    /// The label point of edge `i` on its `route` as a renderer has moved it:
+    /// still the label waypoint unless the route was rebuilt (a different
+    /// number of points).
+    pub fn label_on(&self, i: usize, route: &[(f64, f64)]) -> Option<(f64, f64)> {
+        let l = self.label(i)?;
+        let n = self.edge_polylines.get(i)?.len();
+        (route.len() == n)
+            .then(|| route.get(l.at).copied())
+            .flatten()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +146,7 @@ pub enum LayoutError {
 
 mod coord;
 mod cycle;
+mod labels;
 mod layer;
 mod order;
 mod route;
@@ -135,6 +203,7 @@ pub fn layout_pinned(
         let i = *w.real_idx.get(id).ok_or(LayoutError::UnknownNode(*id))?;
         w.order_key[i] = Some(key);
     }
+    labels::reserve_loops(&mut w, &g.edge_label);
     cycle::remove(&mut w);
     layer::assign_pinned(&mut w, &first, &last, cfg.pull_sources);
     order::minimize_crossings(&mut w, cfg.max_crossing_iter, cfg.transpose);

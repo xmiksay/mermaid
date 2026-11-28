@@ -52,9 +52,8 @@ const GROUP_PAD: f64 = 8.0;
 /// enough for the label itself, and the shared collision-avoidance pass
 /// (`label_layout::layout_edge_labels`) can only nudge a label within a
 /// fraction of its own edge's length, so a too-short edge gives it no room
-/// either. Deriving one gap for the whole grid from the widest label mirrors
-/// how ER widens `layer_gap` for the same reason (#398) — simpler here since
-/// Block has a single uniform gap rather than per-layer ones.
+/// either. Block has no sugiyama layout to give labels rows of their own
+/// (#404), so one gap for the whole grid comes from the widest label.
 fn label_gap(items: &[BlockItem], font_size: f64) -> f64 {
     fn walk(items: &[BlockItem], font_size: f64, w: &mut f64) {
         for it in items {
@@ -203,6 +202,7 @@ pub(crate) fn render(d: &BlockDiagram, theme: &Theme) -> String {
                     label_slots.push(super::label_layout::LabelSlot {
                         polyline: clipped,
                         size: (w, 18.0),
+                        at: None,
                     });
                     labels.push(label);
                 }

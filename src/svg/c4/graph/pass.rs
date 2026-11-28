@@ -292,6 +292,7 @@ impl Pass<'_, '_> {
             nodes: (0..next).collect(),
             edges,
             node_size,
+            ..Graph::default()
         };
         let layout = layout_pinned(&g, &self.cfg, &pins)?;
         let centers: Vec<Pt> = (0..sizes.len() as NodeId)

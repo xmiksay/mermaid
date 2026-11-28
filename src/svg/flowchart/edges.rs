@@ -61,15 +61,12 @@ pub(super) fn resolve_edge_geometry(
     node_sizes: &[(f64, f64)],
     pos: &HashMap<NodeId, (f64, f64)>,
     boxes: &HashMap<String, (f64, f64, f64, f64)>,
-    edge_pts: &HashMap<(NodeId, NodeId), Vec<(f64, f64)>>,
+    route: Option<&Vec<(f64, f64)>>,
 ) -> Option<EdgeGeometry> {
     let start = endpoint_clip(&fedge.from, id_to_u32, nodes, node_sizes, pos, boxes)?;
     let end = endpoint_clip(&fedge.to, id_to_u32, nodes, node_sizes, pos, boxes)?;
-    let pts: Vec<(f64, f64)> = match (id_to_u32.get(&fedge.from), id_to_u32.get(&fedge.to)) {
-        (Some(&u), Some(&v)) => match edge_pts.get(&(u, v)) {
-            Some(p) if p.len() >= 2 => p.clone(),
-            _ => vec![start.center, end.center],
-        },
+    let pts: Vec<(f64, f64)> = match route {
+        Some(p) if p.len() >= 2 => p.clone(),
         _ => vec![start.center, end.center],
     };
     Some((start, end, pts))

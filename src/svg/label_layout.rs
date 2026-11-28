@@ -11,6 +11,9 @@ use super::geometry::{polyline_length, polyline_midpoint, polyline_midpoint_offs
 pub(super) struct LabelSlot {
     pub polyline: Vec<(f64, f64)>,
     pub size: (f64, f64),
+    /// A label the layout gave its own place (#404): it stays there, and
+    /// only the other label of a colliding pair moves.
+    pub at: Option<(f64, f64)>,
 }
 
 /// Arc-length a colliding label is nudged per pass, along its own edge —
@@ -123,8 +126,12 @@ pub(super) fn layout_edge_labels(slots: &[LabelSlot]) -> Vec<(f64, f64)> {
     let mut offset = vec![0.0_f64; n];
     let mut pos: Vec<(f64, f64)> = slots
         .iter()
-        .map(|s| polyline_midpoint(&s.polyline))
+        .map(|s| s.at.unwrap_or_else(|| polyline_midpoint(&s.polyline)))
         .collect();
+    let limit = |k: usize| match slots[k].at {
+        Some(_) => 0.0,
+        None => (LABEL_STAGGER_STEP * MAX_OFFSET_STEPS).min(MAX_OFFSET_FRACTION * arc_len[k]),
+    };
 
     for _ in 0..MAX_PASSES {
         let mut moved = false;
@@ -135,17 +142,13 @@ pub(super) fn layout_edge_labels(slots: &[LabelSlot]) -> Vec<(f64, f64)> {
                 if rect_overlap_area(ri, rj) <= 0.0 {
                     continue;
                 }
-                let limit_j =
-                    (LABEL_STAGGER_STEP * MAX_OFFSET_STEPS).min(MAX_OFFSET_FRACTION * arc_len[j]);
-                if offset[j] - LABEL_STAGGER_STEP >= -limit_j {
+                if offset[j] - LABEL_STAGGER_STEP >= -limit(j) {
                     offset[j] -= LABEL_STAGGER_STEP;
                     pos[j] = polyline_midpoint_offset(&slots[j].polyline, offset[j]);
                     moved = true;
                     continue;
                 }
-                let limit_i =
-                    (LABEL_STAGGER_STEP * MAX_OFFSET_STEPS).min(MAX_OFFSET_FRACTION * arc_len[i]);
-                if offset[i] + LABEL_STAGGER_STEP <= limit_i {
+                if offset[i] + LABEL_STAGGER_STEP <= limit(i) {
                     offset[i] += LABEL_STAGGER_STEP;
                     pos[i] = polyline_midpoint_offset(&slots[i].polyline, offset[i]);
                     moved = true;
@@ -167,7 +170,11 @@ mod tests {
     use super::*;
 
     fn slot(polyline: Vec<(f64, f64)>, size: (f64, f64)) -> LabelSlot {
-        LabelSlot { polyline, size }
+        LabelSlot {
+            polyline,
+            size,
+            at: None,
+        }
     }
 
     #[test]
