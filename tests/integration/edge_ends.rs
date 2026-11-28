@@ -12,7 +12,20 @@ pub(crate) fn graph_sources(kinds: &[&str]) -> Vec<(String, String)> {
         .iter()
         .filter(|(_, stem, _)| kinds.contains(&stem.split('/').next().unwrap_or("")))
         .map(|(_, stem, src)| (stem.to_string(), src.to_string()));
-    let header = |src: &str| src.split_whitespace().next().unwrap_or("").to_string();
+    // The diagram header: past frontmatter, `%%{init}%%` directives and
+    // `%%` comments.
+    let header = |src: &str| {
+        let mut lines = src.lines().map(str::trim).filter(|l| !l.is_empty());
+        let mut in_front = false;
+        for l in lines.by_ref() {
+            if l == "---" {
+                in_front = !in_front;
+            } else if !in_front && !l.starts_with("%%") {
+                return l.split_whitespace().next().unwrap_or("").to_string();
+            }
+        }
+        String::new()
+    };
     let kind_of = |src: &str| match header(src).as_str() {
         "flowchart" | "graph" => "flowchart",
         "stateDiagram-v2" | "stateDiagram" => "state",

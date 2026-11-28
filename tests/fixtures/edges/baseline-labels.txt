@@ -19,6 +19,7 @@ d403-f238.mmd	0,0
 d403-frames.mmd	0,0
 d403-huge.mmd	0,0
 d403-invis-labels.mmd	0,0
+d403-linear.mmd	0,0
 d403-local-dir.mmd	0,0
 d403-lr.mmd	0,0
 d403-many-hits.mmd	0,0
@@ -26,6 +27,8 @@ d403-packed.mmd	0,0
 d403-rand200.mmd	0,0
 d403-rand200lr.mmd	0,0
 d403-same-node.mmd	0,0
+d403-step-lr.mmd	0,0
+d403-step.mmd	0,0
 d403-subg-member.mmd	0,0
 d403-subg-nested.mmd	0,0
 d403-subg.mmd	0,0
@@ -102,8 +105,9 @@ s6-rl.mmd	0,0
 shapes.mmd	0,0
 skip.mmd	0,0
 st.mmd	0,0
+state-loop.mmd	0,0
 state.mmd	0,0
-statenest.mmd	1,3
+statenest.mmd	3,4
 states.mmd	0,0
 sub-back.mmd	0,0
 sub.mmd	0,0
@@ -134,7 +138,7 @@ state/02-basic-transitions	0,0
 state/03-composite-nested-state	2,0
 state/04-parallel-regions	0,0
 state/05-choice-fork-join	0,0
-state/06-history-shallow-and-deep	7,4
+state/06-history-shallow-and-deep	7,3
 state/07-quoted-state-aliasing	0,0
 state/08-notes-and-bare-id	0,0
 state/09-click-and-classdef-styling	0,0

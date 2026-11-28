@@ -72,7 +72,10 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   neighbour (#404).
 - Transition labels get their place in the layout (#404): a label dummy in a
   label row between the two ranks; a labelled self-loop gets room to the
-  right of its state and loops out through its label. A transition to or
+  right of its state and loops out through its label, its head square on
+  the face. With labels laid out, a routed transition's head gets a
+  waypoint square off its target's flow face (`square_head`), so heads meet
+  that face head-on and leave the side face to a loop. A transition to or
   from a composite is not laid out, so its label keeps the midpoint
   placement (and can still land on a frame or a state beside it) — laying
   those out is #397.

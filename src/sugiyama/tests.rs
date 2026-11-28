@@ -290,9 +290,14 @@ fn a_labelled_self_loop_gets_room_beside_its_node() {
     assert!(label.center.0 - 25.0 >= cx + 20.0);
     assert_eq!(label.center.1, cy);
     assert!(label.center.0 + 25.0 <= l.width + 1e-9);
-    // Like every route it starts and ends at the node's centre.
+    // It ends on the node's middle line, each end a straight run square to
+    // the right face (y fixed along it).
     let pts = &l.edge_polylines[0];
-    assert_eq!((pts[0], pts[pts.len() - 1]), ((cx, cy), (cx, cy)));
+    let n = pts.len();
+    assert_eq!((pts[0].0, pts[n - 1].0), (cx, cx));
+    assert!(pts[..3].iter().all(|p| p.1 == pts[0].1));
+    assert!(pts[n - 3..].iter().all(|p| p.1 == pts[n - 1].1));
+    assert!(pts[0].1 < cy && pts[n - 1].1 > cy);
     // The node's other edges end at its centre too, not its footprint's.
     assert_eq!(l.edge_polylines[1][0], (cx, cy));
 }
@@ -308,4 +313,8 @@ fn further_loops_on_one_node_run_well_apart() {
     let (a, b) = (&l.edge_polylines[0], &l.edge_polylines[1]);
     let at = l.label(0).unwrap().at;
     assert!(b[at - 1].1 <= a[at - 1].1 - 19.0, "{a:?} {b:?}");
+    // Their ends on the face part as far as the face allows: a 20px tall
+    // node has 6px of room either side of its middle, half for each loop.
+    let end = |p: &Vec<(f64, f64)>| p[p.len() - 1].1;
+    assert!((end(b) - end(a)).abs() >= 3.0 - 1e-9, "{a:?} {b:?}");
 }

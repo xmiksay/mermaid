@@ -59,14 +59,23 @@ fn to_curve(p: Pt, c: &[Pt]) -> f64 {
 /// `DOUBLED` of each other for `STRETCH` past the first `FREE` px.
 pub(crate) fn doubled(svg: &str) -> Vec<(usize, usize)> {
     let es = drawn(svg);
+    let ns = nodes(svg);
+    let pair = |e: &Drawn| {
+        let mut p = [node_at(&ns, e.raw[0]), node_at(&ns, e.raw[e.raw.len() - 1])];
+        p.sort();
+        p
+    };
     let mut out = Vec::new();
     for i in 0..es.len() {
         for j in i + 1..es.len() {
             let (a, b) = (&es[i], &es[j]);
             let ends = |e: &Drawn| [e.curve[0], e.curve[e.curve.len() - 1]];
             let (ea, eb) = (ends(a), ends(b));
-            // Parallel edges between the same two points are another matter.
-            let both = (dist(ea[0], eb[0]) < 1.0 && dist(ea[1], eb[1]) < 1.0)
+            // Parallel edges (between the same two points, or the same two
+            // nodes: one route drawn more than once) are another matter.
+            let same_nodes = pair(a) == pair(b) && pair(a).iter().all(Option::is_some);
+            let both = same_nodes
+                || (dist(ea[0], eb[0]) < 1.0 && dist(ea[1], eb[1]) < 1.0)
                 || (dist(ea[0], eb[1]) < 1.0 && dist(ea[1], eb[0]) < 1.0);
             if both {
                 continue;

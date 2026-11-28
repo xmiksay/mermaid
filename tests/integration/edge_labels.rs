@@ -207,6 +207,8 @@ fn labelled_loops_stay_attached() {
         "n-ersl",
         "n-classsl",
         "req-loop",
+        "loops2",
+        "state-loop",
     ];
     let mut bad = Vec::new();
     for name in names {
@@ -236,4 +238,50 @@ fn labels_stay_on_the_canvas() {
         }
     }
     assert!(bad.is_empty(), "labels off the canvas:\n{}", bad.join("\n"));
+}
+
+/// A labelled self-loop's head (flowchart, state) meets its face square-on,
+/// and two loops on one node never share a head.
+#[test]
+fn loop_heads_meet_their_face_square() {
+    let mut bad = Vec::new();
+    for name in ["loops2", "state-loop", "class-loop", "req-loop"] {
+        let svg = render(&crate::svg_read::fixture(name)).expect("renders");
+        let ns = nodes(&svg);
+        let mut heads: Vec<(usize, Pt)> = Vec::new();
+        for e in drawn(&svg) {
+            let (s, t) = (e.curve[0], e.curve[e.curve.len() - 1]);
+            let on = |p: Pt| ns.iter().position(|n| n.on_outline(p));
+            let (Some(a), Some(b)) = (on(s), on(t)) else {
+                continue;
+            };
+            if a != b || e.curve.len() < 8 {
+                continue;
+            }
+            let b4 = ns[b].b;
+            for (which, tip, back) in [(0, s, e.curve[6]), (1, t, e.curve[e.curve.len() - 7])] {
+                if e.marks[which].is_none() {
+                    continue;
+                }
+                let (dx, dy) = (tip.0 - back.0, tip.1 - back.1);
+                let side = (tip.0 - b4.0).abs() < 1.0 || (tip.0 - b4.2).abs() < 1.0;
+                let slant = if side {
+                    dy.abs() / dx.abs().max(1e-9)
+                } else {
+                    dx.abs() / dy.abs().max(1e-9)
+                };
+                if slant > 0.18 {
+                    bad.push(format!("{name}: head at {tip:?} slants {slant:.2}"));
+                }
+                if heads.iter().any(|&(n, p)| n == b && dist(p, tip) < 2.0) {
+                    bad.push(format!("{name}: two loop heads at {tip:?}"));
+                }
+                heads.push((b, tip));
+            }
+        }
+        if heads.is_empty() {
+            bad.push(format!("{name}: no loop heads found"));
+        }
+    }
+    assert!(bad.is_empty(), "loop heads:\n{}", bad.join("\n"));
 }

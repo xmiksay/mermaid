@@ -148,17 +148,21 @@ pub(super) fn route_all(
         .iter()
         .map(|e| e.as_ref().map_or([None, None], approaches))
         .collect();
-    let (mut offsets, bends) = slot_offsets(&ins, &aps);
-    // A NaN offset: the end found no slot on its side and keeps its ray.
+    let (slotted, bends) = slot_offsets(&ins, &aps);
+    // An end without a slot on its side keeps its own ray.
+    let offsets: Vec<[f64; 2]> = slotted
+        .iter()
+        .map(|o| o.map(|x| x.unwrap_or(0.0)))
+        .collect();
     let aps: Vec<[Option<Approach>; 2]> = aps
         .into_iter()
         .zip(&ins)
         .zip(bends)
-        .zip(offsets.iter_mut())
+        .zip(&slotted)
         .map(|(((mut ap, e), b), off)| {
-            for (a, o) in ap.iter_mut().zip(off.iter_mut()) {
-                if o.is_nan() {
-                    (*a, *o) = (None, 0.0);
+            for (a, o) in ap.iter_mut().zip(off) {
+                if o.is_none() {
+                    *a = None;
                 }
             }
             match (e, b) {
@@ -167,11 +171,33 @@ pub(super) fn route_all(
             }
         })
         .collect();
+    // Unlabelled parallel edges are drawn along one route: the first of
+    // them names it.
+    fn share<'e>(e: &'e EdgeIn) -> Option<(&'e str, &'e str)> {
+        e.pin
+            .is_none()
+            .then_some((e.edge.from.as_str(), e.edge.to.as_str()))
+    }
+    let routes: Vec<usize> = ins
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let key = e.as_ref().and_then(share);
+            key.and_then(|k| {
+                ins.iter()
+                    .position(|o| o.as_ref().and_then(share) == Some(k))
+            })
+            .unwrap_or(i)
+        })
+        .collect();
     let round: Vec<RoundEnd> = ins
         .iter()
         .enumerate()
         .filter_map(|(i, e)| Some((i, e.as_ref()?)))
-        .flat_map(|(i, e)| (0..2).filter_map(move |which| round_end(i, e, which)))
+        .flat_map(|(i, e)| {
+            let routes = &routes;
+            (0..2).filter_map(move |which| round_end(i, e, which, routes))
+        })
         .collect();
     let detours: Vec<Option<DetourEdge>> = ins
         .iter()
@@ -204,7 +230,7 @@ pub(super) fn route_all(
 }
 
 /// End `which` of edge `i` when it lands on a round node.
-fn round_end<'a>(i: usize, e: &EdgeIn<'a>, which: usize) -> Option<RoundEnd<'a>> {
+fn round_end<'a>(i: usize, e: &EdgeIn<'a>, which: usize, routes: &[usize]) -> Option<RoundEnd<'a>> {
     let node = e.node(which);
     node.shape.filter(|&s| is_round(s))?;
     Some(RoundEnd {
@@ -216,6 +242,7 @@ fn round_end<'a>(i: usize, e: &EdgeIn<'a>, which: usize) -> Option<RoundEnd<'a>>
         width: (marker_width(e.head(which)) * e.stroke()).min(1e4),
         lead: e.lead(which),
         movable: e.edge.from != e.edge.to,
+        route: routes[i],
     })
 }
 
@@ -225,7 +252,15 @@ fn round_end<'a>(i: usize, e: &EdgeIn<'a>, which: usize) -> Option<RoundEnd<'a>>
 fn route_edge(e: EdgeIn, ap: &[Option<Approach>; 2], off: [f64; 2]) -> EdgePath {
     let (start, end, pts) = &e.geom;
     if e.plain() {
-        let label = clip_polyline(pts, |p| clip_end(p, start), |p| clip_end(p, end));
+        // A labelled loop ends on the line of its square run: clipped toward
+        // that end, not the centre, it meets the face square-on.
+        let looped = e.edge.from == e.edge.to && e.pin.is_some();
+        let toward = |c: &EndClip, p: Option<&Pt>| match (looped, p) {
+            (true, Some(&center)) => EndClip { center, ..*c },
+            _ => *c,
+        };
+        let (start, end) = (toward(start, pts.first()), toward(end, pts.last()));
+        let label = clip_polyline(pts, |p| clip_end(p, &start), |p| clip_end(p, &end));
         let ctrl = match e.curve {
             EdgeCurve::Linear | EdgeCurve::Step => label.clone(),
             _ => basis_control_points(&label),

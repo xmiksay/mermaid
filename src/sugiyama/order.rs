@@ -23,9 +23,9 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
 
     for iter in 0..max_iter {
         if iter % 2 == 0 {
-            sweep_down(w);
+            sweep_down(w, false);
         } else {
-            sweep_up(w);
+            sweep_up(w, false);
         }
         let c = count_crossings(w);
         if c < best_crossings {
@@ -43,11 +43,24 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
         }
     }
 
-    w.layers = best_layers;
-    for layer in &w.layers {
-        for (i, &v) in layer.iter().enumerate() {
-            w.pos[v] = i;
+    set_layers(w, best_layers.clone());
+    // Siblings tied in a label row keep their edge order, which can lock a
+    // crossing in the layer past it (#404): from the best order, sweep once
+    // more breaking ties across the rows, keeping only a strict gain.
+    if best_crossings > 0 && w.label_row.contains(&true) {
+        for iter in 0..4 {
+            if iter % 2 == 0 {
+                sweep_down(w, true);
+            } else {
+                sweep_up(w, true);
+            }
+            let c = count_crossings(w);
+            if c < best_crossings {
+                best_crossings = c;
+                best_layers = w.layers.clone();
+            }
         }
+        set_layers(w, best_layers);
     }
     if transpose {
         transpose_layers(w);
@@ -123,45 +136,88 @@ fn transpose_layers(w: &mut Work) {
     }
 }
 
-fn sweep_down(w: &mut Work) {
+fn set_layers(w: &mut Work, layers: Vec<Vec<usize>>) {
+    w.layers = layers;
+    for layer in &w.layers {
+        for (i, &v) in layer.iter().enumerate() {
+            w.pos[v] = i;
+        }
+    }
+}
+
+fn sweep_down(w: &mut Work, across: bool) {
     for l in 1..w.layers.len() {
-        reorder_layer(w, l, l - 1);
+        reorder_layer(w, l, l - 1, across);
     }
 }
 
-fn sweep_up(w: &mut Work) {
+fn sweep_up(w: &mut Work, across: bool) {
     for l in (0..w.layers.len().saturating_sub(1)).rev() {
-        reorder_layer(w, l, l + 1);
+        reorder_layer(w, l, l + 1, across);
     }
 }
 
-fn reorder_layer(w: &mut Work, layer_idx: usize, neighbor_layer_idx: usize) {
+fn reorder_layer(w: &mut Work, layer_idx: usize, neighbor_layer_idx: usize, across: bool) {
     if is_fixed(w, layer_idx) {
         return;
     }
     let look_up = neighbor_layer_idx < layer_idx;
     let layer = w.layers[layer_idx].clone();
 
-    let mut keyed: Vec<(f64, usize, usize)> = layer
+    // Ties go by the barycenter across a label row (#404): siblings tied in
+    // the row keep their edge order there, which must not decide this layer.
+    let mut keyed: Vec<(f64, f64, usize, usize)> = layer
         .iter()
         .enumerate()
         .map(|(i, &v)| {
             let bary = barycenter(w, v, look_up).unwrap_or(i as f64);
-            (bary, i, v)
+            let tie = if across {
+                beyond_rows(w, v, look_up)
+            } else {
+                None
+            };
+            (bary, tie.unwrap_or(bary), i, v)
         })
         .collect();
 
     keyed.sort_by(|a, b| {
-        a.0.partial_cmp(&b.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.1.cmp(&b.1))
+        a.0.total_cmp(&b.0)
+            .then(a.1.total_cmp(&b.1))
+            .then(a.2.cmp(&b.2))
     });
 
-    let new_layer: Vec<usize> = keyed.into_iter().map(|(_, _, v)| v).collect();
+    let new_layer: Vec<usize> = keyed.into_iter().map(|(.., v)| v).collect();
     for (i, &v) in new_layer.iter().enumerate() {
         w.pos[v] = i;
     }
     w.layers[layer_idx] = new_layer;
+}
+
+/// `v`'s barycenter with each neighbour in a label row replaced by the node
+/// past it; `None` when no neighbour sits in a label row.
+fn beyond_rows(w: &Work, v: usize, look_up: bool) -> Option<f64> {
+    let edges = if look_up { &w.in_e[v] } else { &w.out_e[v] };
+    let next = |e: usize| {
+        if look_up {
+            w.edges[e].src
+        } else {
+            w.edges[e].dst
+        }
+    };
+    let mut any = false;
+    let mut sum = 0.0;
+    for &e in edges {
+        let mut o = next(e);
+        if w.label_row.get(w.rank[o]).copied().unwrap_or(false) {
+            let on = if look_up { &w.in_e[o] } else { &w.out_e[o] };
+            if let Some(&f) = on.first() {
+                o = next(f);
+                any = true;
+            }
+        }
+        sum += w.pos[o] as f64;
+    }
+    (any && !edges.is_empty()).then(|| sum / edges.len() as f64)
 }
 
 fn barycenter(w: &Work, v: usize, look_up: bool) -> Option<f64> {
@@ -260,6 +316,34 @@ mod tests {
         minimize_crossings(&mut w, 24, true);
         assert!(w.pos[i4] < w.pos[i3]);
         assert_eq!(count_crossings(&w), 0, "the free layer followed the keys");
+    }
+
+    #[test]
+    fn label_row_ties_break_across_the_row() {
+        // The flowchart decision tree, every edge labelled: Continue's two
+        // labels tie in their row and, by edge order, used to put Retry left
+        // of Done while Retry's back edge heads up right past Done's.
+        let (start, cont, stop, retry, done, abort) = (1, 2, 3, 4, 5, 6);
+        let edges = [
+            (start, cont),
+            (start, stop),
+            (cont, retry),
+            (cont, done),
+            (retry, start),
+            (retry, abort),
+        ];
+        let node_size: HashMap<_, _> = (1..=6).map(|n| (n, (10.0, 10.0))).collect();
+        let g = Graph {
+            nodes: (1..=6).collect(),
+            edges: edges.to_vec(),
+            node_size,
+            edge_label: (0..edges.len()).map(|i| (i, (20.0, 10.0))).collect(),
+        };
+        let mut w = Work::from_input(&g).unwrap();
+        super::super::cycle::remove(&mut w);
+        layer::assign_pinned(&mut w, &[], &[], false);
+        minimize_crossings(&mut w, 24, false);
+        assert_eq!(count_crossings(&w), 0);
     }
 
     #[test]

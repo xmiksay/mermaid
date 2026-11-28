@@ -202,11 +202,18 @@ pub(crate) fn render(d: &RequirementDiagram, theme: &Theme) -> String {
                 (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0),
             );
             let raw = set.key(&layout, k).and_then(|key| routes.get(&key));
-            let mut pts = vec![ac];
-            if let Some(raw) = raw {
-                pts.extend(&raw[1..raw.len().saturating_sub(1)]);
-            }
-            pts.push(bc);
+            // A self-loop keeps its own ends, on the line of its square runs.
+            let pts = match raw {
+                Some(raw) if rel.from == rel.to && raw.len() >= 2 => raw.clone(),
+                _ => {
+                    let mut pts = vec![ac];
+                    if let Some(raw) = raw {
+                        pts.extend(&raw[1..raw.len().saturating_sub(1)]);
+                    }
+                    pts.push(bc);
+                    pts
+                }
+            };
             let at = set.label_at(&layout, k, &pts);
             Some((clip_rect_ends(&pts, (a.2, a.3), (b.2, b.3)), at))
         })

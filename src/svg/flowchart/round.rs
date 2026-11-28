@@ -46,6 +46,9 @@ pub(super) struct RoundEnd<'a> {
     pub(super) lead: f64,
     /// A self-loop keeps its shape: its ends only block the others.
     pub(super) movable: bool,
+    /// The route it is drawn along: unlabelled parallel edges share one,
+    /// so their bare ends must coincide, not part.
+    pub(super) route: usize,
 }
 
 /// Turn each round-node end that would land within both half-widths plus a
@@ -102,7 +105,7 @@ pub(super) fn nudge_round_tips(
                 }
                 None => tip,
             };
-            placed.add(tip, end.kind, end.width);
+            placed.add(tip, end.kind, end.width, end.route);
         }
     }
 }
@@ -118,7 +121,7 @@ struct Placed {
     /// a chord `d` apart are at most `2·asin(d / 2r)` apart in angle.
     inner: f64,
     /// `[kind][bucket]` → `(tip, width)`, and the widest marker per kind.
-    tips: Vec<Vec<Vec<(Pt, f64)>>>,
+    tips: Vec<Vec<Vec<(Pt, f64, usize)>>>,
     widest: Vec<f64>,
 }
 
@@ -145,7 +148,7 @@ impl Placed {
         (a.rem_euclid(360.0) as usize).min(BUCKETS - 1)
     }
 
-    fn add(&mut self, t: Pt, kind: u32, width: f64) {
+    fn add(&mut self, t: Pt, kind: u32, width: f64, route: usize) {
         let k = kind as usize;
         if self.tips.len() <= k {
             self.tips.resize_with(k + 1, || vec![Vec::new(); BUCKETS]);
@@ -156,9 +159,9 @@ impl Placed {
         // check by more than that pixel; skipping it keeps crowded nodes fast.
         let dup = self.tips[k][b]
             .iter()
-            .any(|&(p, w)| w >= width && dist(p, t) < 1.0);
+            .any(|&(p, w, r)| w >= width && r == route && dist(p, t) < 1.0);
         if !dup {
-            self.tips[k][b].push((t, width));
+            self.tips[k][b].push((t, width, route));
         }
         self.widest[k] = self.widest[k].max(width);
     }
@@ -186,9 +189,12 @@ impl Placed {
             for step in 0..=span {
                 for b in [b + step, b - step] {
                     let tips = &by_angle[b.rem_euclid(BUCKETS as i64) as usize];
-                    let hit = tips.iter().find(|(p, w)| dist(*p, t) < gap(*w));
-                    if let Some(&hit) = hit {
-                        return Some(hit);
+                    let hit = tips
+                        .iter()
+                        .filter(|(.., r)| !bare || *r != end.route)
+                        .find(|(p, w, _)| dist(*p, t) < gap(*w));
+                    if let Some(&(p, w, _)) = hit {
+                        return Some((p, w));
                     }
                 }
             }
@@ -308,6 +314,7 @@ mod tests {
             width: 18.0,
             lead,
             movable: true,
+            route: edge,
         }
     }
 

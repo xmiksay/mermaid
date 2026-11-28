@@ -10,9 +10,9 @@ use std::collections::HashMap;
 
 use super::work::Work;
 
-/// Space between a node and the first labelled loop beside it, and between
-/// two such loops.
-pub(crate) const LOOP_GAP: f64 = 20.0;
+/// Space between a node and the first labelled loop's label, and between
+/// two such loops: room for the square run off the face.
+pub(crate) const LOOP_GAP: f64 = 40.0;
 
 /// Grow each node with labelled self-loops to hold them on its right.
 pub(crate) fn reserve_loops(w: &mut Work, sizes: &HashMap<usize, (f64, f64)>) {
@@ -91,18 +91,23 @@ pub(crate) fn open_rows(w: &mut Work) -> Vec<Option<usize>> {
 }
 
 /// The polyline of each labelled self-loop on node `n` (its real centre
-/// `c`), and the waypoint index of its label. Like every route it starts and
-/// ends at the centre (renderers clip it onto the face): out of the right
-/// face, round through the label's centre, and back in. Later loops go
-/// further out and leave the face further from its middle, so they nest.
+/// `c`), and the waypoint index of its label: out of the right face, round
+/// through the label's centre, and back in, later loops further out. Each
+/// end is a straight run square to the face, `LOOP_OUT` long (two collinear
+/// waypoints, so a basis curve keeps straight under a marker), and the route
+/// ends at the node's middle *on that run's line*: renderers clip it on the
+/// ray from the run, which lands it square on the face. The ends of one
+/// node's loops sit up to `END_GAP` apart, closer on a short face.
 pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<(f64, f64)>)> {
     let Some(((ow, oh), loops)) = w.loops.get(&n) else {
         return Vec::new();
     };
     let (hw, hh) = (ow / 2.0, oh / 2.0);
     let face = c.0 + hw;
-    let mut x = face;
+    let room = (hh - 4.0).max(0.0);
+    let step = END_GAP.min(room / loops.len().max(1) as f64);
     let last = loops.len().saturating_sub(1);
+    let mut x = face;
     loops
         .iter()
         .enumerate()
@@ -111,24 +116,31 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
             let lx = x + lw / 2.0;
             x += lw;
             let dy = leg(lh, k);
-            let at_face = (hh - 3.0 - 6.0 * (last - k) as f64).min(dy).max(0.0);
-            let out = face + LOOP_OUT;
+            let a = (room - step * (last - k) as f64).max(0.0);
+            let (near, far) = (face + LOOP_OUT / 2.0, face + LOOP_OUT);
+            let (top, bottom) = (c.1 - a, c.1 + a);
             let pts = vec![
-                c,
-                (out, c.1 - at_face),
+                (c.0, top),
+                (near, top),
+                (far, top),
                 (lx, c.1 - dy),
                 (lx, c.1),
                 (lx, c.1 + dy),
-                (out, c.1 + at_face),
-                c,
+                (far, bottom),
+                (near, bottom),
+                (c.0, bottom),
             ];
             (i, pts)
         })
         .collect()
 }
 
-/// How far past the face a loop's first and last bend sit.
-const LOOP_OUT: f64 = 4.0;
+/// The straight run square off the face at each end of a loop: longer than
+/// a marker.
+const LOOP_OUT: f64 = 30.0;
+/// The most room kept between two loop ends on one face: a marker and a
+/// margin.
+const END_GAP: f64 = 22.0;
 
 /// The waypoint index of a self-loop's label in [`loop_routes`].
-pub(crate) const LOOP_LABEL_AT: usize = 3;
+pub(crate) const LOOP_LABEL_AT: usize = 4;

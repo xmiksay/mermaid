@@ -52,6 +52,13 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
         }
     }
 
+    // A node widened for labelled loops lines up by its own centre, at the
+    // left of its footprint, not by the footprint's.
+    let pad: Vec<f64> = (0..n)
+        .map(|v| w.loops.get(&v).map_or(0.0, |l| (w.w[v] - l.0 .0) / 2.0))
+        .collect();
+    let labelled = w.label_row.contains(&true);
+
     // Phase 2: iteratively pull each node toward the median of its adjacent-layer
     // neighbors, clamped to the same-layer non-overlap interval. Sweep down then up.
     for _ in 0..max_iter {
@@ -70,7 +77,7 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                 let row = w.label_row.get(li).copied().unwrap_or(false);
                 for (i, &v) in layer.iter().enumerate() {
                     let target = if row {
-                        match row_target(w, &x, v, node_gap) {
+                        match row_target(w, &x, &pad, v, node_gap) {
                             Some(t) => t,
                             None => continue,
                         }
@@ -87,16 +94,17 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                                 } else {
                                     w.edges[e].dst
                                 };
-                                x[u]
+                                x[u] - pad[u]
                             })
                             .collect();
                         positions.sort_by(|a, b| a.total_cmp(b));
                         let m = positions.len();
-                        if m % 2 == 1 {
+                        let median = if m % 2 == 1 {
                             positions[m / 2]
                         } else {
                             (positions[m / 2 - 1] + positions[m / 2]) / 2.0
-                        }
+                        };
+                        median + pad[v]
                     };
 
                     let hw = w.w[v] / 2.0;
@@ -125,6 +133,9 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
             break;
         }
     }
+    if labelled {
+        follow_rows(w, &mut x, &pad, node_gap);
+    }
 
     // Normalize: leftmost edge at x = 0.
     let mut min_x = f64::INFINITY;
@@ -142,12 +153,59 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
     w.x = x;
 }
 
+/// Line a label row's lone pairs (two nodes joined by one labelled edge and
+/// nothing else) up with their label, row by row, left to right: the label
+/// takes its ends' line, or the leftmost place its row leaves it; where that
+/// is right of its ends, they move right onto it, pushing what follows in
+/// their layers along. Relaxation alone can leave
+/// labels wider than their nodes off their edges' line, bending straight
+/// edges into S curves.
+fn follow_rows(w: &Work, x: &mut [f64], pad: &[f64], node_gap: f64) {
+    let push = |x: &mut [f64], layer: &[usize], k: usize, to: f64| {
+        x[layer[k]] = x[layer[k]].max(to);
+        for j in k + 1..layer.len() {
+            let (a, b) = (layer[j - 1], layer[j]);
+            x[b] = x[b].max(x[a] + (w.w[a] + w.w[b]) / 2.0 + node_gap);
+        }
+    };
+    for (li, layer) in w.layers.iter().enumerate() {
+        if !w.label_row.get(li).copied().unwrap_or(false) {
+            continue;
+        }
+        for (k, &d) in layer.iter().enumerate() {
+            let ends: Vec<usize> = w.in_e[d]
+                .iter()
+                .map(|&e| w.edges[e].src)
+                .chain(w.out_e[d].iter().map(|&e| w.edges[e].dst))
+                .collect();
+            // Only a lone pair: each end has this edge alone, so moving it
+            // pulls no other edge off its line.
+            let lone = |u: usize| w.in_e[u].len() + w.out_e[u].len() == 1;
+            if ends.len() != 2 || !ends.iter().all(|&u| lone(u)) {
+                continue;
+            }
+            let mean = ends.iter().map(|&u| x[u] - pad[u]).sum::<f64>() / ends.len() as f64;
+            let lo = k.checked_sub(1).map_or(f64::NEG_INFINITY, |j| {
+                x[layer[j]] + (w.w[layer[j]] + w.w[d]) / 2.0 + node_gap
+            });
+            let t = mean.max(lo);
+            x[d] = t;
+            push(x, layer, k, t);
+            for &u in &ends {
+                if x[u] - pad[u] < t {
+                    push(x, &w.layers[w.rank[u]], w.pos[u], t + pad[u]);
+                }
+            }
+        }
+    }
+}
+
 /// Where a label row's dummy `v` aims: between its two ends, so an edge
 /// runs straight through its label — but within each end's corridor (over
 /// the end, clear of the nodes beside it in its layer by half a node gap),
 /// so the half-gap run from the label into an end never cuts through its
 /// neighbour; where the ends' corridors do not meet, half-way between them.
-fn row_target(w: &Work, x: &[f64], v: usize, node_gap: f64) -> Option<f64> {
+fn row_target(w: &Work, x: &[f64], pad: &[f64], v: usize, node_gap: f64) -> Option<f64> {
     let ends: Vec<usize> = w.in_e[v]
         .iter()
         .map(|&e| w.edges[e].src)
@@ -156,7 +214,7 @@ fn row_target(w: &Work, x: &[f64], v: usize, node_gap: f64) -> Option<f64> {
     if ends.is_empty() {
         return None;
     }
-    let t = ends.iter().map(|&u| x[u]).sum::<f64>() / ends.len() as f64;
+    let t = ends.iter().map(|&u| x[u] - pad[u]).sum::<f64>() / ends.len() as f64;
     let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
     for &u in &ends {
         let layer = &w.layers[w.rank[u]];
