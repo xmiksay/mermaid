@@ -11,13 +11,16 @@ d403-f238.mmd	0,0
 d403-frames.mmd	0,0
 d403-huge.mmd	0,0
 d403-invis-labels.mmd	1,0
+d403-linear.mmd	0,0
 d403-local-dir.mmd	0,0
 d403-lr.mmd	0,0
 d403-many-hits.mmd	0,0
 d403-packed.mmd	0,0
-d403-rand200.mmd	3,13
+d403-rand200.mmd	3,14
 d403-rand200lr.mmd	0,7
 d403-same-node.mmd	0,0
+d403-step-lr.mmd	0,0
+d403-step.mmd	0,0
 d403-subg-member.mmd	0,0
 d403-subg-nested.mmd	0,0
 d403-subg.mmd	0,0
@@ -27,7 +30,7 @@ d403-z05.mmd	0,1
 d5.mmd	0,2
 degen1.mmd	0,0
 degen2.mmd	0,0
-dense.mmd	0,0
+dense.mmd	0,1
 f1.mmd	0,0
 fan.mmd	0,0
 fanin-narrow.mmd	0,0
@@ -52,7 +55,7 @@ n-inf.mmd	0,0
 n-lr.mmd	0,0
 n-neg.mmd	0,0
 n-nopx2.mmd	0,0
-n-opp.mmd	1,0
+n-opp.mmd	0,0
 n-px.mmd	0,0
 n-selfmix.mmd	0,0
 n-zero.mmd	0,0
@@ -74,7 +77,7 @@ s4-flow.mmd	0,0
 s5-bt.mmd	0,0
 s6-rl.mmd	0,0
 shapes.mmd	0,0
-skip.mmd	1,0
+skip.mmd	0,0
 sub-back.mmd	0,0
 sub.mmd	0,0
 td-back.mmd	0,0

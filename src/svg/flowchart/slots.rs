@@ -30,7 +30,8 @@ const CORNER_INSET: f64 = 4.0;
 /// lands, relative to the node.
 type End<'e, 'a> = (usize, usize, &'e EdgeIn<'a>, u32, f64, bool, f64);
 
-/// Each end's cross-axis offset on its face, and each edge's place in a
+/// Each end's cross-axis offset on its face (`None`: no slot on its side,
+/// it keeps its own ray), and each edge's place in a
 /// bare fan whose S bends are staggered. Ends of one kind (the same marker,
 /// or bare) share a slot and coincide, as upstream draws them (fan-ins meet
 /// in one arrowhead, fans leave one point); different kinds sit side by
@@ -43,8 +44,8 @@ type End<'e, 'a> = (usize, usize, &'e EdgeIn<'a>, u32, f64, bool, f64);
 pub(super) fn slot_offsets(
     ins: &[Option<EdgeIn>],
     aps: &[[Option<Approach>; 2]],
-) -> (Vec<[f64; 2]>, Vec<Option<Bend>>) {
-    let mut offs = vec![[0.0; 2]; ins.len()];
+) -> (Vec<[Option<f64>; 2]>, Vec<Option<Bend>>) {
+    let mut offs = vec![[Some(0.0); 2]; ins.len()];
     let mut bends: Vec<Option<Bend>> = vec![None; ins.len()];
     let mut faces: BTreeMap<(&str, usize, bool), Vec<End>> = BTreeMap::new();
     for (i, (e, ap)) in ins.iter().zip(aps).enumerate() {
@@ -83,7 +84,7 @@ pub(super) fn slot_offsets(
         let node = e.node(which);
         // Split runs only where their slots fit beside the fixed end that
         // splits them; else the run stays whole, as it would without it.
-        let place = |runs: &[Run], split: &[f64]| -> Option<Vec<f64>> {
+        let place = |runs: &[Run], split: &[f64]| -> Option<Vec<Option<f64>>> {
             let slots: Vec<(u32, f64, f64, f64)> =
                 runs.iter().map(|run| (run.0, 0.0, 1.0, run.2)).collect();
             if slots.is_empty() || (slots.len() < 2 && fixed.is_empty()) {
@@ -91,51 +92,23 @@ pub(super) fn slot_offsets(
             }
             let at = row(&slots, face);
             let shift = clear_fixed(&slots, &at, &fixed, reach(face));
-            let mut at: Vec<f64> = at.iter().map(|x| x + shift).collect();
+            let at: Vec<f64> = at.iter().map(|x| x + shift).collect();
             // A self-loop's ends come from no side.
             let fixed_at: Vec<(f64, f64, f64)> = ends
                 .iter()
                 .filter(|end| end.5 && end.2.edge.from != end.2.edge.to)
                 .map(|end| (end.4, width(end), end.6))
                 .collect();
-            let before = at.clone();
-            if beside_fixed(runs, &mut at, &fixed_at, reach(face)) {
-                return Some(at);
-            }
-            // Overrun: pulled back onto the face, kept only if no slot then
-            // lands on a fixed end.
-            for a in at.iter_mut() {
-                *a = a.clamp(-reach(face), reach(face));
-            }
-            let lands = at.iter().zip(runs).any(|(&x, run)| {
-                fixed_at
-                    .iter()
-                    .any(|&(f, w, _)| (x - f).abs() < clearance(run.2, w))
-            });
-            match (lands, split.is_empty()) {
-                (false, _) => Some(at),
-                // No room on its own side: an end on the wrong side of a
-                // fixed end drops its slot (NaN) and is clipped on its own
-                // ray instead, like the fixed ends.
-                (true, true) => Some(
-                    before
-                        .iter()
-                        .zip(runs)
-                        .map(|(&x, run)| {
-                            let src = run.1.iter().map(|e| e.4).sum::<f64>() / run.1.len() as f64;
-                            let wrong = fixed_at
-                                .iter()
-                                .any(|&(f, _, s)| (src < s && x > f) || (src > s && x < f));
-                            if wrong {
-                                f64::NAN
-                            } else {
-                                x
-                            }
-                        })
-                        .collect(),
-                ),
-                (true, false) => None,
-            }
+            let slots: Vec<(f64, f64)> = runs
+                .iter()
+                .map(|run| {
+                    (
+                        run.2,
+                        run.1.iter().map(|e| e.4).sum::<f64>() / run.1.len() as f64,
+                    )
+                })
+                .collect();
+            fit_beside(&slots, at, &fixed_at, reach(face), split.is_empty())
         };
         let (mut runs, split) = runs_on(&movable, &width, &fixed_src);
         let at = match place(&runs, &split) {
@@ -261,32 +234,75 @@ fn reach(face: f64) -> f64 {
     (face / 2.0 - CORNER_INSET).max(0.0)
 }
 
-/// Keep each slot on the side of every fixed end (one that split a run)
-/// that its edges come from:
-/// a slot whose ends come from before a fixed end's source sits at least
-/// both half-widths plus the margin before where that end lands (and the
-/// slots before it further on, a gap apart), likewise after. `false` when
-/// that takes a slot past `reach` of the face centre.
-fn beside_fixed(runs: &[Run], at: &mut [f64], fixed: &[(f64, f64, f64)], reach: f64) -> bool {
-    let gap = |a: &Run, b: &Run| (a.2 + b.2) / 2.0 + SLOT_MARGIN;
-    let src = |r: &Run| r.1.iter().map(|e| e.4).sum::<f64>() / r.1.len().max(1) as f64;
+/// Keep each slot (`(marker width, mean source)`) on the side of every
+/// fixed end `(lands at, width, source)` that its edges come from: a slot
+/// from before a fixed end's source sits at least the clearance before where
+/// that end lands (and the slots before it further on, a gap apart),
+/// likewise after.
+fn beside_fixed(slots: &[(f64, f64)], at: &mut [f64], fixed: &[(f64, f64, f64)]) {
+    let gap = |a: (f64, f64), b: (f64, f64)| (a.0 + b.0) / 2.0 + SLOT_MARGIN;
     for &(x, w, s) in fixed {
-        let clear = |r: &Run| clearance(r.2, w);
-        for i in 0..runs.len() {
-            if src(&runs[i]) < s && at[i] > x - clear(&runs[i]) {
-                at[i] = x - clear(&runs[i]);
+        for i in 0..slots.len() {
+            let (sw, src) = slots[i];
+            if src < s && at[i] > x - clearance(sw, w) {
+                at[i] = x - clearance(sw, w);
                 for j in (0..i).rev() {
-                    at[j] = at[j].min(at[j + 1] - gap(&runs[j], &runs[j + 1]));
+                    at[j] = at[j].min(at[j + 1] - gap(slots[j], slots[j + 1]));
                 }
-            } else if src(&runs[i]) > s && at[i] < x + clear(&runs[i]) {
-                at[i] = x + clear(&runs[i]);
-                for j in i + 1..runs.len() {
-                    at[j] = at[j].max(at[j - 1] + gap(&runs[j - 1], &runs[j]));
+            } else if src > s && at[i] < x + clearance(sw, w) {
+                at[i] = x + clearance(sw, w);
+                for j in i + 1..slots.len() {
+                    at[j] = at[j].max(at[j - 1] + gap(slots[j - 1], slots[j]));
                 }
             }
         }
     }
-    at.iter().all(|a| a.abs() <= reach + 1e-9)
+}
+
+/// The row `at` (slots as in [`beside_fixed`]) with every slot on its
+/// source's side of the fixed ends, within `reach` of the face centre. A
+/// slot that would leave the face is pulled back onto it if it then lands
+/// on no fixed end, else keeps its place in the `before` row (which
+/// `clear_fixed` kept off the fixed ends as far as the face allows) if that
+/// is on its side of every fixed end; else, with `may_drop`, it drops its slot
+/// (`None`: its ends keep their own ray, like the fixed ends), and without,
+/// the whole row is refused (`None`).
+pub(super) fn fit_beside(
+    slots: &[(f64, f64)],
+    before: Vec<f64>,
+    fixed: &[(f64, f64, f64)],
+    reach: f64,
+    may_drop: bool,
+) -> Option<Vec<Option<f64>>> {
+    let mut at = before.clone();
+    beside_fixed(slots, &mut at, fixed);
+    let sided = |x: f64, src: f64| {
+        fixed
+            .iter()
+            .all(|&(f, _, s)| !((src < s && x > f) || (src > s && x < f)))
+    };
+    let placed: Vec<Option<f64>> = at
+        .iter()
+        .zip(&before)
+        .zip(slots)
+        .map(|((&a, &b), &(sw, src))| {
+            if a.abs() <= reach + 1e-9 {
+                return Some(a);
+            }
+            let lands = |x: f64| {
+                fixed
+                    .iter()
+                    .any(|&(f, w, _)| (x - f).abs() < clearance(sw, w))
+            };
+            let pulled = a.clamp(-reach, reach);
+            if !lands(pulled) {
+                Some(pulled)
+            } else {
+                sided(b, src).then_some(b)
+            }
+        })
+        .collect();
+    (may_drop || placed.iter().all(Option::is_some)).then_some(placed)
 }
 
 /// How far to move the row so no slot lands on a fixed end: for each fixed

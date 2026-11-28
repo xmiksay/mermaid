@@ -1,0 +1,13 @@
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Loading : fetch requested by the user
+  Idle --> Error : invalid configuration detected
+  Idle --> Idle : heartbeat tick
+  Idle --> Cancelled : user pressed cancel
+  Idle --> Paused : system suspended
+  Idle --> Done : nothing to do at all
+  Loading --> Done : data received
+  Loading --> Error : timeout
+  Error --> Idle : retry after backoff
+  Paused --> Idle : resume
+  Done --> [*]

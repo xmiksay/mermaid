@@ -97,16 +97,17 @@ pub(super) fn label_corners(
     out
 }
 
-/// Start and end every self-loop route at its node's centre (`centre`):
-/// renderers that clip a route's ends from its first and last points, taken
-/// as the node centres, would otherwise push a loop that starts on the face
-/// off its node.
+/// Start and end every plain self-loop route at its node's centre
+/// (`centre`): renderers that clip a route's ends from its first and last
+/// points, taken as the node centres, would otherwise push a loop that
+/// starts on the face off its node. (A labelled loop already ends on its
+/// node's middle line, on the line of its square run.)
 pub(super) fn centre_loops(
     routes: &mut HashMap<RouteKey, Vec<Pt>>,
     centre: impl Fn(NodeId) -> Option<Pt>,
 ) {
-    for (&(u, v, _), p) in routes.iter_mut() {
-        let Some(c) = (u == v).then(|| centre(u)).flatten() else {
+    for (&(u, v, own), p) in routes.iter_mut() {
+        let Some(c) = (u == v && own.is_none()).then(|| centre(u)).flatten() else {
             continue;
         };
         if let Some(first) = p.first_mut() {

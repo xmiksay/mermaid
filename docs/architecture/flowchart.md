@@ -50,7 +50,9 @@ drawing both use them.
   on every edge except self-loops, master-route edges included — turns an
   end that would land within both half-widths + 4 of an earlier,
   different-kind end on the same node — or a bare end within 8px of an
-  earlier bare one, which would run doubled with it (#404) — around the
+  earlier bare one of another route, which would run doubled with it (#404;
+  unlabelled parallel edges share one route, and their ends stay together)
+  — around the
   centre in 1° steps until clear (nearest angle first, up to 90°), its
   lead-in following onto the line to its neighbour. Placed tips are bucketed by kind and angle, so each
   step checks only nearby tips of another kind. Heads are placed before bare
@@ -91,10 +93,10 @@ drawing both use them.
   actually lands (two bare ends may share a point), and never so far that a
   slot leaves the face (`clear_fixed`). Then every slot is kept on the side
   of each fixed end (self-loops aside) that its edges come from
-  (`beside_fixed`, #404); where that would overrun the face, the row is
-  pulled back onto it unless a slot then lands on a fixed end, and an end
-  still on the wrong side drops its slot and is clipped on its own ray like
-  the fixed ends. A lone movable end therefore stays centred, and an aligned edge whose
+  (`fit_beside`, #404): a slot that would overrun the face is pulled back
+  onto it unless it then lands on a fixed end, else keeps its place from
+  before the push if that is on its side, else drops its slot (`None`) and
+  is clipped on its own ray like the fixed ends. A lone movable end therefore stays centred, and an aligned edge whose
   end had to move takes its other end along (within the narrower face) so it
   stays straight.
 - **Unchanged (clip-first, master's route):** opposite pairs (the

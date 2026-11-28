@@ -25,6 +25,7 @@ s1-state.mmd	0
 s2-class.mmd	0
 s3-er.mmd	0
 st.mmd	0
+state-loop.mmd	0
 state.mmd	0
 statenest.mmd	0
 states.mmd	0

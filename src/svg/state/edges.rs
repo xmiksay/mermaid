@@ -25,16 +25,51 @@ pub(super) fn transition_line(
     pos: &HashMap<NodeId, (f64, f64)>,
     boxes: &HashMap<String, (f64, f64, f64, f64)>,
     route: Option<&Vec<(f64, f64)>>,
+    square: Option<usize>,
 ) -> Option<Vec<(f64, f64)>> {
-    let start = endpoint_clip(&tr.from, id_to_u32, states, sizes, pos, boxes)?;
-    let end = endpoint_clip(&tr.to, id_to_u32, states, sizes, pos, boxes)?;
+    let mut start = endpoint_clip(&tr.from, id_to_u32, states, sizes, pos, boxes)?;
+    let mut end = endpoint_clip(&tr.to, id_to_u32, states, sizes, pos, boxes)?;
     let straight = vec![start.center, end.center];
     let pts = route.unwrap_or(&straight);
+    // A labelled self-loop ends on the line of its square run (off the
+    // centre): clipped toward that end, it meets the face square-on.
+    if tr.from == tr.to && tr.label.is_some() {
+        if let (Some(&a), Some(&b)) = (pts.first(), pts.last()) {
+            (start.center, end.center) = (a, b);
+        }
+    }
+    let pts = match square {
+        Some(flow) if tr.from != tr.to && pts.len() > 2 => square_head(pts, &end, flow),
+        _ => pts.clone(),
+    };
     Some(clip_polyline(
-        pts,
+        &pts,
         |p| clip_end(p, &start),
         |p| clip_end(p, &end),
     ))
+}
+
+/// How far off its flow face a squared end turns toward its route.
+const SQUARE_RUN: f64 = 16.0;
+
+/// A routed transition whose head's last waypoint lies a rank away along
+/// the `flow` axis gets a waypoint square off the target's flow face, so the
+/// arrow meets it head-on rather than at a slant onto a side face, which a
+/// labelled self-loop keeps for itself (#404). The bare start keeps its ray.
+fn square_head(pts: &[(f64, f64)], end: &StateEndClip, flow: usize) -> Vec<(f64, f64)> {
+    let ax = |p: (f64, f64), a: usize| if a == 0 { p.0 } else { p.1 };
+    let at = |c: (f64, f64), f: f64| if flow == 0 { (f, c.1) } else { (c.0, f) };
+    let off = |n: &StateEndClip, toward: (f64, f64)| {
+        let (c, half) = (ax(n.center, flow), ax(n.size, flow) / 2.0);
+        let d = ax(toward, flow) - c;
+        (d.abs() > half + 2.0 * SQUARE_RUN)
+            .then(|| at(n.center, c + d.signum() * (half + SQUARE_RUN)))
+    };
+    let n = pts.len();
+    let mut out = pts[..n - 1].to_vec();
+    out.extend(off(end, pts[n - 2]));
+    out.push(pts[n - 1]);
+    out
 }
 
 /// Draws a transition's clipped polyline.
