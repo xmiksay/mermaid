@@ -311,10 +311,10 @@ fn further_loops_on_one_node_run_well_apart() {
     );
     let l = layout(&g).unwrap();
     let (a, b) = (&l.edge_polylines[0], &l.edge_polylines[1]);
-    let at = l.label(0).unwrap().at;
-    assert!(b[at - 1].1 <= a[at - 1].1 - 19.0, "{a:?} {b:?}");
-    // Their ends on the face part as far as the face allows: a 20px tall
-    // node has 6px of room either side of its middle, half for each loop.
-    let end = |p: &Vec<(f64, f64)>| p[p.len() - 1].1;
-    assert!((end(b) - end(a)).abs() >= 3.0 - 1e-9, "{a:?} {b:?}");
+    let top = |p: &Vec<(f64, f64)>| p.iter().map(|q| q.1).fold(f64::INFINITY, f64::min);
+    assert!(top(b) <= top(a) - 19.0, "{a:?} {b:?}");
+    // The second runs the other way round: the heads land on opposite
+    // halves of the face, about its middle.
+    let (cy, end) = (l.node_pos[&1].1, |p: &Vec<(f64, f64)>| p[p.len() - 1].1);
+    assert!((end(a) - cy) * (end(b) - cy) < 0.0, "{a:?} {b:?}");
 }

@@ -241,13 +241,20 @@ fn labels_stay_on_the_canvas() {
 }
 
 /// A labelled self-loop's head (flowchart, state) meets its face square-on,
-/// and two loops on one node never share a head.
+/// and the heads of two loops on one node keep a marker's width apart.
 #[test]
 fn loop_heads_meet_their_face_square() {
     let mut bad = Vec::new();
-    for name in ["loops2", "state-loop", "class-loop", "req-loop"] {
+    for name in [
+        "loops2",
+        "state-loop",
+        "state-loops2",
+        "class-loop",
+        "req-loop",
+    ] {
         let svg = render(&crate::svg_read::fixture(name)).expect("renders");
         let ns = nodes(&svg);
+        let marks = markers(&svg);
         let mut heads: Vec<(usize, Pt)> = Vec::new();
         for e in drawn(&svg) {
             let (s, t) = (e.curve[0], e.curve[e.curve.len() - 1]);
@@ -273,8 +280,13 @@ fn loop_heads_meet_their_face_square() {
                 if slant > 0.18 {
                     bad.push(format!("{name}: head at {tip:?} slants {slant:.2}"));
                 }
-                if heads.iter().any(|&(n, p)| n == b && dist(p, tip) < 2.0) {
-                    bad.push(format!("{name}: two loop heads at {tip:?}"));
+                // Heads on one node keep a marker's width apart.
+                let wide = e.marks[which]
+                    .as_ref()
+                    .and_then(|m| marks.get(m))
+                    .map_or(0.0, |m| m.1 * e.stroke);
+                if heads.iter().any(|&(n, p)| n == b && dist(p, tip) < wide) {
+                    bad.push(format!("{name}: loop heads overlap at {tip:?}"));
                 }
                 heads.push((b, tip));
             }

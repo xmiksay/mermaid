@@ -106,6 +106,7 @@ shapes.mmd	0,0
 skip.mmd	0,0
 st.mmd	0,0
 state-loop.mmd	0,0
+state-loops2.mmd	0,0
 state.mmd	0,0
 statenest.mmd	3,4
 states.mmd	0,0

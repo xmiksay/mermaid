@@ -96,8 +96,10 @@ pub(crate) fn open_rows(w: &mut Work) -> Vec<Option<usize>> {
 /// end is a straight run square to the face, `LOOP_OUT` long (two collinear
 /// waypoints, so a basis curve keeps straight under a marker), and the route
 /// ends at the node's middle *on that run's line*: renderers clip it on the
-/// ray from the run, which lands it square on the face. The ends of one
-/// node's loops sit up to `END_GAP` apart, closer on a short face.
+/// ray from the run, which lands it square on the face. A loop's ends sit
+/// close about the face's middle (a lone loop stays compact); further loops
+/// sit further out, alternately run the other way round, so heads land on
+/// alternate halves of the face, clamped to the face on a short node.
 pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<(f64, f64)>)> {
     let Some(((ow, oh), loops)) = w.loops.get(&n) else {
         return Vec::new();
@@ -105,8 +107,6 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
     let (hw, hh) = (ow / 2.0, oh / 2.0);
     let face = c.0 + hw;
     let room = (hh - 4.0).max(0.0);
-    let step = END_GAP.min(room / loops.len().max(1) as f64);
-    let last = loops.len().saturating_sub(1);
     let mut x = face;
     loops
         .iter()
@@ -116,10 +116,10 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
             let lx = x + lw / 2.0;
             x += lw;
             let dy = leg(lh, k);
-            let a = (room - step * (last - k) as f64).max(0.0);
+            let a = (END_GAP / 2.0 + END_STEP * k as f64).min(room);
             let (near, far) = (face + LOOP_OUT / 2.0, face + LOOP_OUT);
             let (top, bottom) = (c.1 - a, c.1 + a);
-            let pts = vec![
+            let mut pts = vec![
                 (c.0, top),
                 (near, top),
                 (far, top),
@@ -130,6 +130,11 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
                 (near, bottom),
                 (c.0, bottom),
             ];
+            // Every other loop runs the other way round: its head lands on
+            // the other half of the face from its neighbour's.
+            if k % 2 == 1 {
+                pts.reverse();
+            }
             (i, pts)
         })
         .collect()
@@ -138,9 +143,12 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
 /// The straight run square off the face at each end of a loop: longer than
 /// a marker.
 const LOOP_OUT: f64 = 30.0;
-/// The most room kept between two loop ends on one face: a marker and a
-/// margin.
+/// Room for a marker and a margin: a loop's ends sit half this either side
+/// of the face's middle.
 const END_GAP: f64 = 22.0;
+/// How much further from the middle each further loop's ends sit: a head
+/// keeps half a marker and a margin from the bare end beside it.
+const END_STEP: f64 = 14.0;
 
 /// The waypoint index of a self-loop's label in [`loop_routes`].
 pub(crate) const LOOP_LABEL_AT: usize = 4;

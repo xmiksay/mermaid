@@ -2,6 +2,8 @@
 //! in centre space and clipped to the end shapes last. Shared by the
 //! canvas-measuring pass and the drawing pass.
 
+use std::collections::HashMap;
+
 use crate::parse::{EdgeCurve, EdgeHead, EdgeLine, FlowEdge};
 use crate::sugiyama::LayoutConfig;
 use crate::svg::builder::curve_basis_points;
@@ -178,16 +180,13 @@ pub(super) fn route_all(
             .is_none()
             .then_some((e.edge.from.as_str(), e.edge.to.as_str()))
     }
+    let mut first: HashMap<(&str, &str), usize> = HashMap::new();
     let routes: Vec<usize> = ins
         .iter()
         .enumerate()
-        .map(|(i, e)| {
-            let key = e.as_ref().and_then(share);
-            key.and_then(|k| {
-                ins.iter()
-                    .position(|o| o.as_ref().and_then(share) == Some(k))
-            })
-            .unwrap_or(i)
+        .map(|(i, e)| match e.as_ref().and_then(share) {
+            Some(k) => *first.entry(k).or_insert(i),
+            None => i,
         })
         .collect();
     let round: Vec<RoundEnd> = ins

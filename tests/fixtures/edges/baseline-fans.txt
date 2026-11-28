@@ -3,6 +3,7 @@ bt.mmd	0,0
 circ-pair.mmd	0,0
 circ5.mmd	0,0
 clus.mmd	0,0
+d1.mmd	0,0
 d2.mmd	0,0
 d3.mmd	0,0
 d403-both-blocked.mmd	0,0
@@ -30,8 +31,10 @@ d403-z05.mmd	0,1
 d5.mmd	0,2
 degen1.mmd	0,0
 degen2.mmd	0,0
+degen3.mmd	0,0
 dense.mmd	0,1
 f1.mmd	0,0
+f3.mmd	0,0
 fan.mmd	0,0
 fanin-narrow.mmd	0,0
 faninout.mmd	0,0
@@ -58,6 +61,7 @@ n-nopx2.mmd	0,0
 n-opp.mmd	0,0
 n-px.mmd	0,0
 n-selfmix.mmd	0,0
+n-statesl.mmd	0,0
 n-zero.mmd	0,0
 nan.mmd	0,0
 negw.mmd	0,0
@@ -73,11 +77,18 @@ rhombus-pair.mmd	0,0
 rhombus-wide.mmd	0,0
 rl-fan.mmd	0,0
 rl.mmd	0,0
+s1-state.mmd	0,0
 s4-flow.mmd	0,0
 s5-bt.mmd	0,0
 s6-rl.mmd	0,0
 shapes.mmd	0,0
 skip.mmd	0,0
+st.mmd	0,0
+state-loop.mmd	0,0
+state-loops2.mmd	0,0
+state.mmd	0,0
+statenest.mmd	0,0
+states.mmd	0,0
 sub-back.mmd	0,0
 sub.mmd	0,0
 td-back.mmd	0,0
@@ -87,6 +98,7 @@ w1e5.mmd	0,0
 w30.mmd	0,0
 w8.mmd	0,0
 flowchart	0,0
+state	0,0
 flowchart/02-nested-subgraphs	0,0
 flowchart/03-basic-shapes-and-arrows	0,0
 flowchart/04-decision-tree	0,0
@@ -99,3 +111,12 @@ flowchart/10-click-interactions	0,0
 flowchart/11-direction-aliases-and-local-direction	0,0
 flowchart/12-long-labels-and-quoted-text	0,0
 flowchart/13-semicolons-and-inline-edge-labels	0,0
+state/02-basic-transitions	0,0
+state/03-composite-nested-state	0,0
+state/04-parallel-regions	0,0
+state/05-choice-fork-join	0,0
+state/06-history-shallow-and-deep	0,0
+state/07-quoted-state-aliasing	0,0
+state/08-notes-and-bare-id	0,0
+state/09-click-and-classdef-styling	0,0
+state/10-direction-transpose	0,0
