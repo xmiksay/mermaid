@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use crate::parse::EdgeHead;
 
+use super::approach::Approach;
 use super::edges::clip_end;
-use super::route::{axes, Approach, EdgeIn};
+use super::route::{axes, EdgeIn};
 
 /// Gap between two neighbouring slots, beyond the widest marker.
 const SLOT_MARGIN: f64 = 4.0;
@@ -18,15 +19,22 @@ const CORNER_INSET: f64 = 4.0;
 /// that keeps its own place — carries where it lands, relative to the node.
 type End<'e, 'a> = (usize, usize, &'e EdgeIn<'a>, u32, f64, bool);
 
-/// Each end's cross-axis offset on its face. Ends of one kind (the same
-/// marker, or bare) coincide, as upstream draws them; different kinds sit side
-/// by side, centred on the face and ordered by where their edges come from so
-/// they do not cross. Kinds are never stacked: a face too narrow compresses
+/// Each end's cross-axis offset on its face, and each edge's shift of its
+/// S bend toward a fanning node. The ends on a face are ordered by where
+/// their edges come from, so their lines do not cross; each run of one kind
+/// in that order takes one slot (#404): ends of one marker there coincide,
+/// as upstream draws them (fan-ins meet in one arrowhead), while a run of
+/// bare ends spreads over its slot and their bends are staggered, so a fan
+/// never runs doubled. Runs are never stacked: a face too narrow compresses
 /// the spacing, down to half a marker, then lets the row overrun it evenly.
 /// Fixed ends take no slot; the row only moves aside where it would land on
 /// one, so a lone movable end stays centred.
-pub(super) fn slot_offsets(ins: &[Option<EdgeIn>], aps: &[[Option<Approach>; 2]]) -> Vec<[f64; 2]> {
+pub(super) fn slot_offsets(
+    ins: &[Option<EdgeIn>],
+    aps: &[[Option<Approach>; 2]],
+) -> (Vec<[f64; 2]>, Vec<Option<Bend>>) {
     let mut offs = vec![[0.0; 2]; ins.len()];
+    let mut bends: Vec<Option<Bend>> = vec![None; ins.len()];
     let mut faces: BTreeMap<(&str, usize, bool), Vec<End>> = BTreeMap::new();
     for (i, (e, ap)) in ins.iter().zip(aps).enumerate() {
         let Some(e) = e else { continue };
@@ -44,36 +52,125 @@ pub(super) fn slot_offsets(ins: &[Option<EdgeIn>], aps: &[[Option<Approach>; 2]]
     }
     for ((_, f, _), ends) in &faces {
         let width = |&(_, which, e, ..): &End| (marker_width(e.head(which)) * e.stroke()).min(1e4);
-        // Movable kinds: (kind, sum of source cross coordinates, count, widest)
-        let mut kinds: Vec<(u32, f64, f64, f64)> = Vec::new();
-        for end in ends.iter().filter(|end| !end.5) {
-            let (k, from, w) = (end.3, end.4, width(end));
-            match kinds.iter_mut().find(|kk| kk.0 == k) {
-                Some(slot) => *slot = (k, slot.1 + from, slot.2 + 1.0, slot.3.max(w)),
-                None => kinds.push((k, from, 1.0, w)),
-            }
-        }
+        let mut movable: Vec<&End> = ends.iter().filter(|end| !end.5).collect();
+        movable.sort_by(|a, b| a.4.total_cmp(&b.4).then(a.3.cmp(&b.3)).then(a.0.cmp(&b.0)));
+        let (_, which, e, ..) = ends[0];
+        let face = axes(e.node(which).size)[1 - f];
+        let runs = runs_on(&movable, &width, face);
         let fixed: Vec<(f64, f64)> = ends
             .iter()
             .filter(|end| end.5)
             .map(|end| (end.4, width(end)))
             .collect();
-        if kinds.is_empty() || (kinds.len() < 2 && fixed.is_empty()) {
+        let node = e.node(which);
+        // A bare run spreads its ends over the room it takes in the row.
+        let spread = |run: &(u32, Vec<&End>, f64)| {
+            let n = run.1.len();
+            if run.0 != BARE || n < 2 {
+                return 0.0;
+            }
+            SPREAD.min(2.0 * reach(face) / n as f64)
+        };
+        let slots: Vec<(u32, f64, f64, f64)> = runs
+            .iter()
+            .map(|run| {
+                let w = run.2.max(spread(run) * (run.1.len() - 1) as f64);
+                (run.0, 0.0, 1.0, w)
+            })
+            .collect();
+        if slots.is_empty() || (slots.len() < 2 && fixed.is_empty() && spread(&runs[0]) == 0.0) {
             continue;
         }
-        kinds.sort_by(|x, y| (x.1 / x.2).total_cmp(&(y.1 / y.2)).then(x.0.cmp(&y.0)));
-        let (_, which, e, ..) = ends[0];
-        let node = e.node(which);
-        let face = axes(node.size)[1 - f];
-        let at = row(&kinds, face);
-        let shift = clear_fixed(&kinds, &at, &fixed, reach(face));
-        for &(i, which, _, k, _, is_fixed) in ends {
-            if let (false, Some(rank)) = (is_fixed, kinds.iter().position(|kk| kk.0 == k)) {
-                offs[i][which] = at[rank] + shift;
+        let at = row(&slots, face);
+        let shift = clear_fixed(&slots, &at, &fixed, reach(face));
+        for (run, &x) in runs.iter().zip(&at) {
+            let step = spread(run);
+            let mid = (run.1.len() - 1) as f64 / 2.0;
+            for (k, &&(i, which, ..)) in run.1.iter().enumerate() {
+                offs[i][which] = x + shift + (k as f64 - mid) * step;
+            }
+            if step > 0.0 {
+                stagger(&run.1, node.center_on(1 - f), &mut bends);
             }
         }
     }
-    offs
+    (offs, bends)
+}
+
+/// One slot's ends: their kind, the ends, the widest marker.
+type Run<'r, 'e, 'a> = (u32, Vec<&'r End<'e, 'a>>, f64);
+
+/// The slots for the `movable` ends of one face, in source order: one per
+/// run of one kind. When the `face` is too narrow for that row without its
+/// markers overlapping, one per kind instead, ordered by the mean of where
+/// they come from: lines crossing by the node read better than heads on top
+/// of each other.
+fn runs_on<'r, 'e, 'a>(
+    movable: &[&'r End<'e, 'a>],
+    width: &dyn Fn(&End) -> f64,
+    face: f64,
+) -> Vec<Run<'r, 'e, 'a>> {
+    let mut runs: Vec<Run> = Vec::new();
+    for &end in movable {
+        match runs.last_mut() {
+            Some(run) if run.0 == end.3 => {
+                run.2 = run.2.max(width(end));
+                run.1.push(end);
+            }
+            _ => runs.push((end.3, vec![end], width(end))),
+        }
+    }
+    let kinds: Vec<u32> = runs.iter().map(|r| r.0).collect();
+    let repeats = (1..kinds.len()).any(|i| kinds[..i].contains(&kinds[i]));
+    // Neighbours need at least half of each marker; the row is compressed
+    // to fit the face.
+    let need: f64 = runs.windows(2).map(|p| (p[0].2 + p[1].2) / 2.0).sum();
+    if !repeats || need <= 2.0 * reach(face) {
+        return runs;
+    }
+    let mut by_kind: Vec<(Run, f64)> = Vec::new();
+    for run in runs {
+        let sum: f64 = run.1.iter().map(|end| end.4).sum();
+        match by_kind.iter_mut().find(|k| k.0 .0 == run.0) {
+            Some(k) => {
+                k.0 .2 = k.0 .2.max(run.2);
+                k.0 .1.extend(run.1);
+                k.1 += sum;
+            }
+            None => by_kind.push((run, sum)),
+        }
+    }
+    let mean = |k: &(Run, f64)| k.1 / k.0 .1.len() as f64;
+    by_kind.sort_by(|a, b| mean(a).total_cmp(&mean(b)).then(a.0 .0.cmp(&b.0 .0)));
+    by_kind.into_iter().map(|k| k.0).collect()
+}
+
+/// How far an edge's S bend moves toward its end `which`.
+pub(super) type Bend = (f64, usize);
+
+/// The kind of an unmarked end.
+const BARE: u32 = 0;
+/// Spacing of the bare ends of one run.
+const SPREAD: f64 = 10.0;
+/// Depth between the S bends of one bare fan.
+const BEND_STEP: f64 = 8.0;
+
+/// Stagger the S bends of a fan's edges: on each side of the fanning node
+/// (cross coordinate `c`), the farther an edge heads out the nearer the node
+/// it bends, so no two run doubled and none crosses another. In BEND_STEPs
+/// toward the node; an edge already staggered at its other end keeps that.
+fn stagger(run: &[&End], c: f64, bends: &mut [Option<Bend>]) {
+    for left in [true, false] {
+        let mut side: Vec<&&End> = run
+            .iter()
+            .filter(|end| (end.4 < c) == left && end.4 != c)
+            .collect();
+        // Innermost first.
+        side.sort_by(|a, b| (a.4 - c).abs().total_cmp(&(b.4 - c).abs()));
+        for (r, end) in side.iter().enumerate() {
+            bends[end.0].get_or_insert((r as f64 * BEND_STEP, end.1));
+        }
+    }
 }
 
 /// Slot centres for the sorted `kinds`, centred on a `face`-long face.

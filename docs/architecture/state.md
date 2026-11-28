@@ -66,4 +66,12 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   id per occurrence); the stereotype form in `parse_state_decl`. The renderer
   draws a small circle with `H`/`H*` inside.
 - State `note right of X: text` (one-liner) and `note left of X\n…\nend note`
-  (multi-line) both land in `notes`.
+  (multi-line) both land in `notes`. Notes are drawn after layout, so in a
+  `TB`/`BT` diagram a state with a note beside it widens its layout footprint
+  by the note (plus `NOTE_GAP`) on both sides: the note cannot land on a
+  neighbour (#404).
+- Transition labels get their place in the layout (#404): a label dummy in a
+  label row between the two ranks; a labelled self-loop gets room to the
+  right of its state and loops out through its label. A transition to or
+  from a composite is not laid out, so its label keeps the midpoint
+  placement (and can still land on a frame).

@@ -24,15 +24,12 @@ pub(super) fn transition_line(
     sizes: &[(f64, f64)],
     pos: &HashMap<NodeId, (f64, f64)>,
     boxes: &HashMap<String, (f64, f64, f64, f64)>,
-    routed: &HashMap<(NodeId, NodeId), Vec<(f64, f64)>>,
+    route: Option<&Vec<(f64, f64)>>,
 ) -> Option<Vec<(f64, f64)>> {
     let start = endpoint_clip(&tr.from, id_to_u32, states, sizes, pos, boxes)?;
     let end = endpoint_clip(&tr.to, id_to_u32, states, sizes, pos, boxes)?;
     let straight = vec![start.center, end.center];
-    let pts = match (id_to_u32.get(&tr.from), id_to_u32.get(&tr.to)) {
-        (Some(u), Some(v)) => routed.get(&(*u, *v)).unwrap_or(&straight),
-        _ => &straight,
-    };
+    let pts = route.unwrap_or(&straight);
     Some(clip_polyline(
         pts,
         |p| clip_end(p, &start),

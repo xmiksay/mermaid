@@ -15,7 +15,7 @@ use crate::parse::NodeShape;
 use crate::sugiyama::LayoutConfig;
 
 use super::edges::EndClip;
-use super::route::{EdgePath, Pt, LEAD_MARGIN};
+use super::route::{EdgePath, Pin, Pt, LEAD_MARGIN};
 
 mod body;
 mod cands;
@@ -48,6 +48,9 @@ pub(super) struct DetourEdge<'a> {
     pub(super) flow: usize,
     /// Its place among the edges (drawing order).
     pub(super) index: usize,
+    /// Its label's obstacle id and place, when the layout placed it: the
+    /// edge owns that obstacle, and must keep running through it.
+    pub(super) label: Option<(&'a str, Pin)>,
 }
 
 /// Whether `c` lies within the box of `e`.
@@ -56,6 +59,17 @@ fn within(e: &EndClip, c: Pt) -> bool {
 }
 
 impl DetourEdge<'_> {
+    /// Whether `ctrl` (drawn as `samples`) keeps the label waypoint and
+    /// runs through the label.
+    fn keeps_label(&self, ctrl: &[Pt], samples: &[Pt]) -> bool {
+        self.label.is_none_or(|(_, (c, size))| {
+            ctrl.contains(&c)
+                && samples
+                    .iter()
+                    .any(|p| (p.0 - c.0).abs() <= size.0 / 2.0 && (p.1 - c.1).abs() <= size.1 / 2.0)
+        })
+    }
+
     /// Whether the node `id` at `c` belongs to an end: is one, or sits
     /// inside a subgraph end's frame that the other end lies inside too (a
     /// member to its own frame, or nested frames) — an edge between a
@@ -63,6 +77,7 @@ impl DetourEdge<'_> {
     fn owns(&self, id: &str, c: Pt) -> bool {
         let [a, b] = &self.clips;
         self.ends.contains(&id)
+            || self.label.is_some_and(|l| l.0 == id)
             || [(a, b), (b, a)]
                 .iter()
                 .any(|(e, other)| e.shape.is_none() && within(e, other.center) && within(e, c))

@@ -2,13 +2,16 @@ export CARGO_BUILD_JOBS ?= 4
 
 .DEFAULT_GOAL := help
 .PHONY: help build run check fmt lint test test-unit test-integration test-doc \
-        coverage bench gallery doc package verify clean
+        release coverage bench gallery doc package verify clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 build: ## Debug build (library + mermaid-svg binary)
 	cargo build
+
+release: ## Optimised build (target/release/mermaid-svg)
+	cargo build --release
 
 run: ## Run the CLI (pass flags via ARGS="...", defaults to --help)
 	cargo run --bin mermaid-svg -- $(or $(ARGS),--help)

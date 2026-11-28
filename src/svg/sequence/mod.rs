@@ -265,6 +265,7 @@ pub(crate) fn render(d: &SequenceDiagram, theme: &Theme) -> String {
                     label_slots.push(super::label_layout::LabelSlot {
                         polyline: vec![(x1, ev.y), (x2, ev.y)],
                         size: (w, 18.0),
+                        at: None,
                     });
                 }
             }

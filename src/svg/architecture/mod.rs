@@ -307,6 +307,7 @@ pub(crate) fn render(d: &ArchitectureDiagram, theme: &Theme) -> String {
             label_slots.push(super::label_layout::LabelSlot {
                 polyline: pts,
                 size: (w, 14.0),
+                at: None,
             });
             edge_titles.push(title);
         }

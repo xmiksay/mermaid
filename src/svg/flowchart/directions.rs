@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::parse::{FlowDirection, FlowchartDiagram, Subgraph};
-use crate::sugiyama::NodeId;
+use crate::sugiyama::{NodeId, RouteKey};
 
 use super::nodes::collect_node_ids;
 
@@ -111,7 +111,7 @@ pub(super) fn apply_local_directions(
     global_dir: FlowDirection,
     id_to_u32: &HashMap<String, NodeId>,
     pos: &mut HashMap<NodeId, (f64, f64)>,
-    edge_pts: &mut HashMap<(NodeId, NodeId), Vec<(f64, f64)>>,
+    edge_pts: &mut HashMap<RouteKey, Vec<(f64, f64)>>,
 ) {
     let sub_idx_by_id: HashMap<&str, usize> = d
         .subgraphs
@@ -236,7 +236,7 @@ pub(super) fn apply_local_directions(
             }
         }
 
-        for (&(a, b), pts) in edge_pts.iter_mut() {
+        for (&(a, b, _), pts) in edge_pts.iter_mut() {
             let (a_in, b_in) = (member_set.contains(&a), member_set.contains(&b));
             if a_in && b_in {
                 match (node_group.get(&a), node_group.get(&b)) {

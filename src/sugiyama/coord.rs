@@ -22,13 +22,20 @@ fn assign_y(w: &mut Work, layer_gap: f64) {
     let n = w.node_count();
     w.y = vec![0.0; n];
     let mut y_cursor = 0.0;
-    for layer in &w.layers {
+    for (l, layer) in w.layers.iter().enumerate() {
         let max_h = layer.iter().map(|&v| w.h[v]).fold(0.0_f64, f64::max);
         let band_h = if max_h > 0.0 { max_h } else { 20.0 };
         for &v in layer {
             w.y[v] = y_cursor + band_h / 2.0;
         }
-        y_cursor += band_h + layer_gap;
+        // A label row splits its gap: half the gap either side of it.
+        let row = |l: usize| w.label_row.get(l).copied().unwrap_or(false);
+        let gap = if row(l) || row(l + 1) {
+            layer_gap / 2.0
+        } else {
+            layer_gap
+        };
+        y_cursor += band_h + gap;
     }
 }
 
@@ -60,28 +67,41 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
             };
             for li in layer_order {
                 let layer = w.layers[li].clone();
+                let row = w.label_row.get(li).copied().unwrap_or(false);
                 for (i, &v) in layer.iter().enumerate() {
-                    let edges = if look_up { &w.in_e[v] } else { &w.out_e[v] };
-                    if edges.is_empty() {
-                        continue;
-                    }
-                    let mut positions: Vec<f64> = edges
-                        .iter()
-                        .map(|&e| {
-                            let u = if look_up {
-                                w.edges[e].src
-                            } else {
-                                w.edges[e].dst
-                            };
-                            x[u]
-                        })
-                        .collect();
-                    positions.sort_by(|a, b| a.total_cmp(b));
-                    let m = positions.len();
-                    let target = if m % 2 == 1 {
-                        positions[m / 2]
+                    let target = if row {
+                        // A label row's dummies sit between their two ends,
+                        // so an edge runs straight through its label.
+                        let ends = w.in_e[v].iter().map(|&e| x[w.edges[e].src]);
+                        let ends = ends.chain(w.out_e[v].iter().map(|&e| x[w.edges[e].dst]));
+                        let (sum, k) = ends.fold((0.0, 0.0), |(s, k), p| (s + p, k + 1.0));
+                        if k == 0.0 {
+                            continue;
+                        }
+                        sum / k
                     } else {
-                        (positions[m / 2 - 1] + positions[m / 2]) / 2.0
+                        let edges = if look_up { &w.in_e[v] } else { &w.out_e[v] };
+                        if edges.is_empty() {
+                            continue;
+                        }
+                        let mut positions: Vec<f64> = edges
+                            .iter()
+                            .map(|&e| {
+                                let u = if look_up {
+                                    w.edges[e].src
+                                } else {
+                                    w.edges[e].dst
+                                };
+                                x[u]
+                            })
+                            .collect();
+                        positions.sort_by(|a, b| a.total_cmp(b));
+                        let m = positions.len();
+                        if m % 2 == 1 {
+                            positions[m / 2]
+                        } else {
+                            (positions[m / 2 - 1] + positions[m / 2]) / 2.0
+                        }
                     };
 
                     let hw = w.w[v] / 2.0;
@@ -140,6 +160,7 @@ mod tests {
             nodes: nodes.to_vec(),
             edges: edges.to_vec(),
             node_size,
+            ..Graph::default()
         };
         let mut w = Work::from_input(&g).unwrap();
         cycle::remove(&mut w);

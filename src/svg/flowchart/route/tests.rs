@@ -1,6 +1,7 @@
 use super::*;
 use crate::parse::NodeShape;
 use crate::parse::{Diagram, FlowchartDiagram};
+use crate::svg::flowchart::approach::{end_approach, pair_depth};
 use crate::svg::style::resolve_edge_style;
 
 const NO_LEADS: (f64, f64) = (0.0, 0.0);
@@ -30,6 +31,8 @@ fn edge_in<'a>(edge: &'a FlowEdge, sw: &str, pts: Vec<Pt>) -> EdgeIn<'a> {
         style: resolve_edge_style(&vec![("stroke-width".into(), sw.into())], None),
         horizontal: false,
         paired: false,
+        pin: None,
+        label_id: None,
     }
 }
 

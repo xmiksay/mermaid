@@ -3,11 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::parse::{FlowDirection, StateDiagram, StateTransition};
-use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId};
+use crate::parse::{FlowDirection, NotePosition, StateDiagram, StateTransition};
+use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId, RouteKey};
 
 use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::fit_edges;
+use super::graph_edges::{label_size, EdgeSet};
 use super::interact::{close_click, open_click};
 use super::theme::Theme;
 
@@ -59,23 +60,37 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     let nodes: Vec<NodeId> = (0..d.states.len() as NodeId)
         .filter(|&u| !composite_ids.contains(d.states[u as usize].id.as_str()))
         .collect();
-    let edges: Vec<(NodeId, NodeId)> = d
-        .transitions
-        .iter()
-        .filter_map(|t| {
+    let set = EdgeSet::new(
+        &d.transitions,
+        |t| {
             if composite_ids.contains(t.from.as_str()) || composite_ids.contains(t.to.as_str()) {
                 return None;
             }
             Some((*id_to_u32.get(&t.from)?, *id_to_u32.get(&t.to)?))
-        })
-        .collect();
+        },
+        |t| Some(label_size(t.label.as_ref()?, theme.font_size)),
+        matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft),
+    );
+    // A note beside a state is drawn after layout: in a vertical flow its
+    // state reserves the note's width on both sides, so the note cannot
+    // land on a neighbour.
+    let mut beside: HashMap<NodeId, f64> = HashMap::new();
+    if matches!(dir, FlowDirection::TopDown | FlowDirection::BottomTop) {
+        for note in d.notes.iter().filter(|n| n.position != NotePosition::Over) {
+            if let Some(&u) = id_to_u32.get(&note.target) {
+                let w = note_width(note, theme.font_size) + NOTE_GAP;
+                let slot = beside.entry(u).or_default();
+                *slot = slot.max(w);
+            }
+        }
+    }
     let node_size_su: HashMap<NodeId, (f64, f64)> = nodes
         .iter()
         .map(|&u| {
             let (w, h) = sizes[u as usize];
             let s = match dir {
                 FlowDirection::LeftRight | FlowDirection::RightLeft => (h, w),
-                _ => (w, h),
+                _ => (w + 2.0 * beside.get(&u).copied().unwrap_or(0.0), h),
             };
             (u, s)
         })
@@ -83,8 +98,9 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
 
     let g = Graph {
         nodes,
-        edges,
+        edges: set.edges.clone(),
         node_size: node_size_su,
+        edge_label: set.labels.clone(),
     };
     let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
     let raw_h = layout.height;
@@ -154,32 +170,34 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     }
     // Routed polylines follow their region's stacking offset (both ends
     // share a region, hence one offset).
-    let mut routed: HashMap<(NodeId, NodeId), Vec<(f64, f64)>> = layout
-        .edge_points
-        .iter()
+    let mut routed: HashMap<RouteKey, Vec<(f64, f64)>> = set
+        .routes(&layout, transform)
+        .into_iter()
         .filter(|(_, p)| p.len() >= 2)
-        .map(|(&(u, v), p)| {
-            let (ox, oy) = node_offset.get(&u).copied().unwrap_or((0.0, 0.0));
-            let pts = p
-                .iter()
-                .map(|&q| transform(q))
-                .map(|(x, y)| (x + ox, y + oy));
-            ((u, v), pts.collect())
+        .map(|(key, p)| {
+            let (ox, oy) = node_offset.get(&key.0).copied().unwrap_or((0.0, 0.0));
+            (key, p.into_iter().map(|(x, y)| (x + ox, y + oy)).collect())
         })
+        .collect();
+    let keys: Vec<Option<RouteKey>> = (0..d.transitions.len())
+        .map(|k| set.key(&layout, k))
         .collect();
     let shift_x = (CANVAS_PAD - min_x).max(0.0);
     let shift_y = (CANVAS_PAD - min_y).max(0.0);
     type Pts = Vec<(f64, f64)>;
-    let line = |tr: &StateTransition,
+    let line = |k: usize,
+                tr: &StateTransition,
                 pos: &HashMap<NodeId, (f64, f64)>,
                 boxes: &HashMap<String, (f64, f64, f64, f64)>,
-                routed: &HashMap<(NodeId, NodeId), Pts>| {
-        transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, routed)
+                routed: &HashMap<RouteKey, Pts>| {
+        let route = keys[k].and_then(|key| routed.get(&key));
+        transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route)
     };
     let drawn = d
         .transitions
         .iter()
-        .filter_map(|tr| line(tr, &pos, &boxes, &routed))
+        .enumerate()
+        .filter_map(|(k, tr)| line(k, tr, &pos, &boxes, &routed))
         .flat_map(|l| curve_basis_points(&l));
     let ((ex, ey), (width, height)) = fit_edges(
         drawn.map(|(x, y)| (x + shift_x, y + shift_y)),
@@ -218,17 +236,18 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     // still land at the same midpoint) don't occlude one another (#312).
     let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
-    for tr in &d.transitions {
-        let Some(clipped) = line(tr, &pos, &boxes, &routed) else {
+    for (k, tr) in d.transitions.iter().enumerate() {
+        let Some(clipped) = line(k, tr, &pos, &boxes, &routed) else {
             continue;
         };
         draw_transition(&mut svg, &clipped, theme);
         if let Some(label) = &tr.label {
             if !clipped.is_empty() {
-                let w = crate::svg::metrics::text_width(label, 7.0, theme.font_size) + 8.0;
+                let route = keys[k].and_then(|key| routed.get(&key));
                 label_slots.push(super::label_layout::LabelSlot {
                     polyline: clipped,
-                    size: (w, 18.0),
+                    size: label_size(label, theme.font_size),
+                    at: route.and_then(|r| set.label_at(&layout, k, r)),
                 });
                 labels.push(label);
             }

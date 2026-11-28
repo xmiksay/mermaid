@@ -4,13 +4,16 @@
 use std::collections::HashMap;
 
 use crate::parse::ast::FlowDirection;
-use crate::parse::{ReqRelationKind, RequirementDiagram, RequirementKind};
+use crate::parse::{RequirementDiagram, RequirementKind};
 use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId};
 
-use super::builder::{curve_basis_path, curve_basis_points, SvgBuilder};
+use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::{clip_rect_ends, fit_edges};
+use super::graph_edges::EdgeSet;
 use super::style::resolve_style;
 use super::theme::Theme;
+
+mod relations;
 
 const PAD: f64 = 30.0;
 const BOX_W: f64 = 220.0;
@@ -130,11 +133,14 @@ pub(crate) fn render(d: &RequirementDiagram, theme: &Theme) -> String {
         let size = if horizontal { (b.h, b.w) } else { (b.w, b.h) };
         g.node_size.insert(i as NodeId, size);
     }
-    for rel in &d.relations {
-        if let (Some(&u), Some(&v)) = (name_to_id.get(&rel.from), name_to_id.get(&rel.to)) {
-            g.edges.push((u, v));
-        }
-    }
+    let set = EdgeSet::new(
+        &d.relations,
+        |rel| Some((*name_to_id.get(&rel.from)?, *name_to_id.get(&rel.to)?)),
+        |rel| Some(relations::label_size(rel.kind, theme.font_size)),
+        horizontal,
+    );
+    g.edges = set.edges.clone();
+    g.edge_label = set.labels.clone();
 
     let cfg = LayoutConfig {
         layer_gap: 80.0,
@@ -182,40 +188,42 @@ pub(crate) fn render(d: &RequirementDiagram, theme: &Theme) -> String {
         .map(|b| (b.name.clone(), (b.x, b.y, b.w, b.h)))
         .collect();
     // Each relation's clipped polyline, measured for the canvas before any
-    // drawing and then drawn as is.
-    let mut lines: Vec<Option<Vec<(f64, f64)>>> = d
+    // drawing and then drawn as is,
+    // and the layout's label point on it.
+    let routes = set.routes(&layout, transform);
+    let mut lines: Vec<Option<relations::Line>> = d
         .relations
         .iter()
-        .map(|rel| {
+        .enumerate()
+        .map(|(k, rel)| {
             let (a, b) = (by_name.get(&rel.from)?, by_name.get(&rel.to)?);
             let (ac, bc) = (
                 (a.0 + a.2 / 2.0, a.1 + a.3 / 2.0),
                 (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0),
             );
-            let raw = match (name_to_id.get(&rel.from), name_to_id.get(&rel.to)) {
-                (Some(&u), Some(&v)) => layout.edge_points.get(&(u, v)),
-                _ => None,
-            };
+            let raw = set.key(&layout, k).and_then(|key| routes.get(&key));
             let mut pts = vec![ac];
             if let Some(raw) = raw {
-                pts.extend(
-                    raw[1..raw.len().saturating_sub(1)]
-                        .iter()
-                        .map(|&p| transform(p)),
-                );
+                pts.extend(&raw[1..raw.len().saturating_sub(1)]);
             }
             pts.push(bc);
-            Some(clip_rect_ends(&pts, (a.2, a.3), (b.2, b.3)))
+            let at = set.label_at(&layout, k, &pts);
+            Some((clip_rect_ends(&pts, (a.2, a.3), (b.2, b.3)), at))
         })
         .collect();
     let ((dx, dy), (width, height)) = fit_edges(
-        lines.iter().flatten().flat_map(|l| curve_basis_points(l)),
+        lines
+            .iter()
+            .flatten()
+            .flat_map(|l| curve_basis_points(&l.0)),
         ((max_x + PAD).max(300.0), (max_y + PAD).max(120.0)),
         PAD,
     );
-    for p in lines.iter_mut().flatten().flatten() {
-        p.0 += dx;
-        p.1 += dy;
+    for (line, at) in lines.iter_mut().flatten() {
+        for p in line.iter_mut().chain(at.iter_mut()) {
+            p.0 += dx;
+            p.1 += dy;
+        }
     }
     for b in &mut boxes {
         b.x += dx;
@@ -223,94 +231,8 @@ pub(crate) fn render(d: &RequirementDiagram, theme: &Theme) -> String {
     }
 
     let mut svg = SvgBuilder::new(width, height).theme(theme);
-
-    // Upstream's relation arrowhead is a small *open* (line) chevron, not a
-    // filled triangle: a stroked `M…L…L…` V with no `fill` and no closing `z`.
-    svg.defs_raw(&format!(
-        "<marker id=\"req-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" \
-         markerWidth=\"8\" markerHeight=\"8\" orient=\"auto-start-reverse\">\
-         <path d=\"M1,1 L9,5 L1,9\" fill=\"none\" stroke=\"{edge}\" stroke-width=\"1.5\"/></marker>"
-    ));
-    svg.defs_raw(&format!(
-        "<marker id=\"req-contains\" viewBox=\"0 0 20 20\" refX=\"19\" refY=\"10\" \
-         markerWidth=\"18\" markerHeight=\"18\" orient=\"auto-start-reverse\">\
-         <circle cx=\"10\" cy=\"10\" r=\"9\" fill=\"{fill}\" stroke=\"{edge}\" stroke-width=\"1\"/>\
-         <path d=\"M1,10 L19,10 M10,1 L10,19\" stroke=\"{edge}\" stroke-width=\"1\"/></marker>"
-    ));
-
-    // Draw every relation's path first, collecting each one's clipped
-    // polyline plus its `<<kind>>` label and background size, then resolve
-    // all label positions in one pass so two unrelated relations whose
-    // labels would collide land apart.
-    let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
-    let mut rel_labels: Vec<(String, f64)> = Vec::new();
-    for (rel, clipped) in d.relations.iter().zip(lines) {
-        let Some(clipped) = clipped else { continue };
-        let kind_word = match rel.kind {
-            ReqRelationKind::Contains => "contains",
-            ReqRelationKind::Copies => "copies",
-            ReqRelationKind::Derives => "derives",
-            ReqRelationKind::Satisfies => "satisfies",
-            ReqRelationKind::Verifies => "verifies",
-            ReqRelationKind::Refines => "refines",
-            ReqRelationKind::Traces => "traces",
-        };
-        let label = angle_wrap(kind_word);
-        // Upstream draws only `contains` solid (crossed-circle head); every
-        // other relation kind (copies/derives/satisfies/verifies/refines/
-        // traces) is dashed with a thin arrowhead.
-        let dashed = !matches!(rel.kind, ReqRelationKind::Contains);
-        let dash_attr = if dashed {
-            " stroke-dasharray=\"5 3\""
-        } else {
-            ""
-        };
-        // `contains` draws upstream's crossed-circle containment head at the
-        // *container* (`from`) end — a `marker-start` — so the glyph sits on the
-        // container's box edge regardless of which syntactic direction
-        // (`-> contains` or `<- contains`) the parser recorded. Every other
-        // relation puts a plain arrowhead at the `to` end (`marker-end`).
-        let marker_attr = if rel.kind == ReqRelationKind::Contains {
-            "marker-start=\"url(#req-contains)\"".to_string()
-        } else {
-            "marker-end=\"url(#req-arrow)\"".to_string()
-        };
-        svg.path(
-            &curve_basis_path(&clipped),
-            &format!(
-                "fill=\"none\" stroke=\"{edge}\" stroke-width=\"1.5\"{dash_attr} {marker_attr}"
-            ),
-        );
-
-        // Width from the displayed glyphs (`<<kind>>`), not the entity-coded
-        // form that carries the `#lt;`/`#gt;` sentinels.
-        let label_w = super::metrics::text_width(&format!("<<{kind_word}>>"), 5.5, theme.font_size);
-        let lw = (label_w + 14.0).max(60.0);
-        label_slots.push(super::label_layout::LabelSlot {
-            polyline: clipped,
-            size: (lw, 16.0),
-        });
-        rel_labels.push((label, lw));
-    }
-    let label_positions = super::label_layout::layout_edge_labels(&label_slots);
-    for ((mx, my), (label, lw)) in label_positions.into_iter().zip(&rel_labels) {
-        // Upstream draws the relation label on a light-gray background patch
-        // (`.relationshipLabelBox`, rgb(232,232,232) at 0.85 opacity), no
-        // border/pill, that just masks the line beneath it.
-        svg.rect(
-            mx - lw / 2.0,
-            my - 9.0,
-            *lw,
-            16.0,
-            "fill=\"#e8e8e8\" fill-opacity=\"0.85\"",
-        );
-        svg.text(
-            mx,
-            my + 3.0,
-            &format!("text-anchor=\"middle\" fill=\"{fg}\" font-size=\"10\""),
-            label,
-        );
-    }
+    relations::define_markers(&mut svg, edge, fill);
+    relations::draw(&mut svg, &d.relations, lines, theme);
 
     let no_classes: Vec<String> = Vec::new();
     let no_style = crate::parse::ast::Style::new();

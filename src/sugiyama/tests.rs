@@ -12,6 +12,7 @@ fn make_graph(nodes: &[NodeId], edges: &[(NodeId, NodeId)], size: (f64, f64)) ->
         nodes: nodes.to_vec(),
         edges: edges.to_vec(),
         node_size,
+        ..Graph::default()
     }
 }
 
@@ -128,6 +129,7 @@ fn errors_on_missing_size() {
         nodes: vec![1, 2],
         edges: vec![(1, 2)],
         node_size: HashMap::from([(1, (10.0, 10.0))]),
+        ..Graph::default()
     };
     assert_eq!(layout(&g).unwrap_err(), super::LayoutError::MissingSize(2));
 }
@@ -165,4 +167,129 @@ fn pins_against_an_edge_are_rejected() {
         layout_pinned(&g, &LayoutConfig::default(), &out_of_last).err(),
         Some(LayoutError::PinnedAgainstEdge(1))
     );
+}
+
+fn labelled(nodes: &[NodeId], edges: &[(NodeId, NodeId)], labels: &[(usize, (f64, f64))]) -> Graph {
+    Graph {
+        edge_label: labels.iter().copied().collect(),
+        ..make_graph(nodes, edges, (40.0, 20.0))
+    }
+}
+
+#[test]
+fn every_labelled_edge_gets_one_label_point_on_its_polyline() {
+    let g = labelled(
+        &[1, 2, 3, 4],
+        &[(1, 2), (1, 3), (2, 4), (1, 4), (3, 1)],
+        &[(0, (50.0, 18.0)), (3, (70.0, 18.0)), (4, (30.0, 18.0))],
+    );
+    let l = layout(&g).unwrap();
+    for i in 0..g.edges.len() {
+        let label = l.label(i);
+        assert_eq!(label.is_some(), g.edge_label.contains_key(&i), "edge {i}");
+        if let Some(label) = label {
+            let pts = &l.edge_polylines[i];
+            assert_eq!(pts[label.at], label.center, "edge {i}");
+            assert!(label.at > 0 && label.at + 1 < pts.len());
+        }
+    }
+    // Labelled edges keep their own routes, out of `edge_points`.
+    assert!(!l.edge_points.contains_key(&(1, 2)));
+    assert!(l.edge_points.contains_key(&(1, 3)));
+}
+
+#[test]
+fn label_sits_on_a_half_rank_between_its_ends() {
+    // 1 -> 2 labelled: the label row lies between the two ranks, half a
+    // layer gap from each.
+    let g = labelled(&[1, 2], &[(1, 2)], &[(0, (60.0, 18.0))]);
+    let l = layout(&g).unwrap();
+    let (y1, y2) = (l.node_pos[&1].1, l.node_pos[&2].1);
+    let c = l.label(0).expect("label").center;
+    let gap = LayoutConfig::default().layer_gap / 2.0;
+    assert!((c.1 - (y1 + 10.0 + gap + 9.0)).abs() < 1e-9, "{c:?}");
+    assert!((y2 - (c.1 + 9.0 + gap + 10.0)).abs() < 1e-9);
+    // A curve runs straight through it: symmetric neighbours on the flow axis.
+    let pts = &l.edge_polylines[0];
+    let at = l.label(0).expect("label").at;
+    assert_eq!((pts[at - 1].0, pts[at + 1].0), (c.0, c.0));
+    assert!((pts[at - 1].1 + pts[at + 1].1 - 2.0 * c.1).abs() < 1e-9);
+}
+
+#[test]
+fn labels_keep_clear_of_their_row_neighbours() {
+    // A fan of labelled edges: every label row neighbour, label or edge
+    // dummy, stays a node gap clear of each label.
+    let edges: Vec<(NodeId, NodeId)> = (2..7).map(|v| (1, v)).collect();
+    let labels: Vec<(usize, (f64, f64))> = (0..5).map(|i| (i, (90.0, 18.0))).collect();
+    let g = labelled(&[1, 2, 3, 4, 5, 6], &edges, &labels);
+    let l = layout(&g).unwrap();
+    let mut row: Vec<(f64, f64)> = (0..5)
+        .map(|i| (l.label(i).expect("label").center.0, 90.0))
+        .collect();
+    row.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for w in row.windows(2) {
+        let room = w[1].0 - w[0].0 - (w[0].1 + w[1].1) / 2.0;
+        assert!(room >= LayoutConfig::default().node_gap - 1e-9, "{row:?}");
+    }
+    // ...and every label in one row.
+    let y = l.label(0).expect("label").center.1;
+    assert!((0..5).all(|i| l.label(i).expect("label").center.1 == y));
+}
+
+#[test]
+fn unlabelled_gaps_keep_their_height() {
+    // 1 -> 2 -> 3, only 2 -> 3 labelled: the first gap is unchanged.
+    let plain = layout(&make_graph(&[1, 2, 3], &[(1, 2), (2, 3)], (40.0, 20.0))).unwrap();
+    let g = labelled(&[1, 2, 3], &[(1, 2), (2, 3)], &[(1, (50.0, 18.0))]);
+    let l = layout(&g).unwrap();
+    let dy = |l: &Layout, a, b| l.node_pos[&b].1 - l.node_pos[&a].1;
+    assert_eq!(dy(&l, 1, 2), dy(&plain, 1, 2));
+    assert_eq!(dy(&l, 2, 3), dy(&plain, 2, 3) + 18.0);
+}
+
+#[test]
+fn a_long_edge_shares_a_label_row_already_open() {
+    // 1 -> 2 -> 3 and 1 -> 3, both labelled: the long edge's label joins
+    // the row 1 -> 2 opened, so only one gap grows.
+    let g = labelled(
+        &[1, 2, 3],
+        &[(1, 2), (2, 3), (1, 3)],
+        &[(0, (50.0, 18.0)), (2, (50.0, 18.0))],
+    );
+    let l = layout(&g).unwrap();
+    assert_eq!(l.label(0).unwrap().center.1, l.label(2).unwrap().center.1);
+    let plain = layout(&make_graph(
+        &[1, 2, 3],
+        &[(1, 2), (2, 3), (1, 3)],
+        (40.0, 20.0),
+    ))
+    .unwrap();
+    let dy = |l: &Layout| l.node_pos[&3].1 - l.node_pos[&2].1;
+    assert_eq!(dy(&l), dy(&plain));
+}
+
+#[test]
+fn a_back_edge_label_sits_on_its_reversed_route() {
+    let g = labelled(&[1, 2], &[(1, 2), (2, 1)], &[(1, (40.0, 18.0))]);
+    let l = layout(&g).unwrap();
+    let pts = &l.edge_polylines[1];
+    assert_eq!(pts[0], l.node_pos[&2]);
+    assert_eq!(*pts.last().unwrap(), l.node_pos[&1]);
+    let c = l.label(1).unwrap().center;
+    assert!(c.1 > l.node_pos[&1].1 && c.1 < l.node_pos[&2].1);
+}
+
+#[test]
+fn a_labelled_self_loop_gets_room_beside_its_node() {
+    let g = labelled(&[1, 2], &[(1, 1), (1, 2), (2, 1)], &[(0, (50.0, 18.0))]);
+    let l = layout(&g).unwrap();
+    let (cx, cy) = l.node_pos[&1];
+    let label = l.label(0).expect("loop label");
+    // Right of the node, at its middle, and inside the layout's width.
+    assert!(label.center.0 - 25.0 >= cx + 20.0);
+    assert_eq!(label.center.1, cy);
+    assert!(label.center.0 + 25.0 <= l.width + 1e-9);
+    let pts = &l.edge_polylines[0];
+    assert_eq!((pts[0].0, pts[pts.len() - 1].0), (cx + 20.0, cx + 20.0));
 }

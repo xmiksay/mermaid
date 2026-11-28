@@ -16,7 +16,9 @@ onto a per-diagram renderer in `src/svg/` (all writing through the string-based
 Graph-shaped diagrams (flowchart, state, class, ER, requirement) share the
 private `src/sugiyama/` layered layout. Theming: every renderer takes
 `&Theme`; `theme_from_meta` layers preamble theme → `themeVariables` →
-`fontFamily`/`fontSize` → `useMaxWidth` onto the caller's theme. Output is
+`fontFamily`/`fontSize` → `useMaxWidth` onto the caller's theme. Every labelled edge gets room
+of its own in the layout (a label dummy in a label row between ranks, #404)
+and its label is drawn there. Output is
 responsive (`width="100%"`, `viewBox`, no fixed root height).
 
 Extension seams:
@@ -59,6 +61,7 @@ Drive everything through the Makefile (`make help` lists all targets):
 
 ```bash
 make build              # debug build: library + binary
+make release            # optimised build: target/release/mermaid-svg
 make test               # all tests: lib + integration + doctests
 make test-unit          # in-module #[cfg(test)] only
 make test-integration   # tests/integration.rs → target/test-samples/<stem>.svg

@@ -48,7 +48,10 @@ Parser: `src/parse/class/` · Renderer: `src/svg/class/`.
   flowchart does.
 - Class relation multiplicities (`A "1" --> "*" B`) parse into
   `ClassRelation.from_card`/`to_card`; the renderer draws them as small labels
-  near each edge end. Token scanning is quote-aware so cards like `"1..*"`
+  near each edge end. They reserve no layout room: only the relation label
+  (`A --> B : label`) gets its place in the layout — a label dummy in a label
+  row between the ranks (#404) — and is drawn there; `namespace` pushes move
+  routes by `RouteKey`, so a labelled relation keeps its own route. Token scanning is quote-aware so cards like `"1..*"`
   (which embed the `..` token) don't split the line.
 - Class relation marker orientation: `ClassRelation.reversed` records whether
   the token's decorated end (triangle/diamond/circle/arrow) is on the left, at

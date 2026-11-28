@@ -24,6 +24,7 @@ fn edge(a: EndClip, c: EndClip) -> DetourEdge<'static> {
         leads: [0.0, 22.0],
         flow: 1,
         index: 0,
+        label: None,
     }
 }
 
@@ -33,6 +34,7 @@ fn path(ctrl: Vec<Pt>, curve: EdgeCurve) -> Option<EdgePath> {
         ctrl,
         curve,
         style: resolve_edge_style(&Vec::new(), None),
+        pin: None,
     })
 }
 
@@ -158,6 +160,7 @@ fn a_subgraph_end_owns_its_members_only_for_a_member() {
         leads: [0.0, 22.0],
         flow: 1,
         index: 0,
+        label: None,
     };
     // A sits inside the frame too: B is part of where the edge goes.
     let inner = to(frame((0.0, 100.0)));
@@ -186,6 +189,7 @@ fn other_markers_are_kept_clear_of_but_never_trigger_a_detour() {
         leads: [0.0, 22.0],
         flow: 1,
         index: 1,
+        label: None,
     };
     let far: Vec<Obstacle> = [("a", nodes[0].1), ("c", nodes[2].1)]
         .iter()
@@ -209,6 +213,7 @@ fn a_detour_keeps_clear_of_other_markers() {
         leads: [0.0, 22.0],
         flow: 1,
         index: 1,
+        label: None,
     };
     let obstacles: Vec<Obstacle> = nodes
         .iter()

@@ -4,10 +4,11 @@
 use std::collections::HashMap;
 
 use crate::parse::{ClassDiagram, ClassNote, FlowDirection};
-use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId};
+use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId, RouteKey};
 
 use super::builder::{curve_basis_points, split_label_lines, SvgBuilder};
 use super::geometry::{clip_rect, clip_rect_ends, fit_edges};
+use super::graph_edges::{label_size, EdgeSet};
 use super::metrics::font_scale;
 use super::theme::Theme;
 
@@ -54,11 +55,13 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
         .map(|(i, c)| (c.name.clone(), i as NodeId))
         .collect();
     let nodes: Vec<NodeId> = (0..d.classes.len() as NodeId).collect();
-    let edges: Vec<(NodeId, NodeId)> = d
-        .relations
-        .iter()
-        .filter_map(|r| Some((*id_to_u32.get(&r.from)?, *id_to_u32.get(&r.to)?)))
-        .collect();
+    let horizontal = matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft);
+    let set = EdgeSet::new(
+        &d.relations,
+        |r| Some((*id_to_u32.get(&r.from)?, *id_to_u32.get(&r.to)?)),
+        |r| Some(label_size(r.label.as_ref()?, theme.font_size)),
+        horizontal,
+    );
     let node_size_su: HashMap<NodeId, (f64, f64)> = d
         .classes
         .iter()
@@ -75,8 +78,9 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
 
     let g = Graph {
         nodes,
-        edges,
+        edges: set.edges.clone(),
         node_size: node_size_su,
+        edge_label: set.labels.clone(),
     };
     let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
     let (raw_w, raw_h) = (layout.width, layout.height);
@@ -101,14 +105,21 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
     let mut pos: HashMap<NodeId, (f64, f64)> = (0..d.classes.len() as NodeId)
         .map(|u| (u, transform(layout.node_pos[&u])))
         .collect();
-    let mut edge_pts: HashMap<(NodeId, NodeId), Vec<(f64, f64)>> = layout
-        .edge_points
-        .iter()
-        .map(|(k, v)| (*k, v.iter().map(|&p| transform(p)).collect()))
+    let mut edge_pts = set.routes(&layout, transform);
+    let keys: Vec<Option<RouteKey>> = (0..d.relations.len())
+        .map(|k| set.key(&layout, k))
         .collect();
 
     let frames = namespace::frames(d, &id_to_u32, &pos, &sizes);
-    namespace::separate_outsiders(d, &id_to_u32, &sizes, &frames, &mut pos, &mut edge_pts);
+    namespace::separate_outsiders(
+        d,
+        &id_to_u32,
+        &keys,
+        &sizes,
+        &frames,
+        &mut pos,
+        &mut edge_pts,
+    );
 
     // A left-side push can carry a node past the canvas edge, and a namespace
     // frame's header band extends above/left of its topmost/leftmost member;
@@ -148,7 +159,7 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
     let drawn = edge_pts
         .iter()
         .filter(|(_, p)| p.len() >= 2)
-        .map(|(&(u, v), p)| {
+        .map(|(&(u, v, _), p)| {
             curve_basis_points(&clip_rect_ends(p, sizes[u as usize], sizes[v as usize]))
         });
     let ((dx, dy), size) = fit_edges(drawn.flatten(), (width, height), CANVAS_PAD);
@@ -212,11 +223,8 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
     // unrelated relations whose labels would collide land apart.
     let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
-    for rel in &d.relations {
-        let (Some(&u), Some(&v)) = (id_to_u32.get(&rel.from), id_to_u32.get(&rel.to)) else {
-            continue;
-        };
-        let Some(pts) = edge_pts.get(&(u, v)) else {
+    for (k, rel) in d.relations.iter().enumerate() {
+        let Some(pts) = keys[k].as_ref().and_then(|key| edge_pts.get(key)) else {
             continue;
         };
         if pts.len() < 2 {
@@ -224,10 +232,10 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
         }
         let clipped = draw_relation(&mut svg, pts, rel, &sizes, &id_to_u32, theme);
         if let Some(label) = &rel.label {
-            let w = super::metrics::text_width(label, 7.0, theme.font_size) + 8.0;
             label_slots.push(super::label_layout::LabelSlot {
                 polyline: clipped,
-                size: (w, 18.0),
+                size: label_size(label, theme.font_size),
+                at: set.label_at(&layout, k, pts),
             });
             labels.push(label);
         }

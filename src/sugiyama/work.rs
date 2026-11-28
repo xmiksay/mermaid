@@ -14,6 +14,9 @@ pub(crate) struct InternalEdge {
     pub original: usize,
 }
 
+/// A node's own size, and its labelled self-loops: edge and label size.
+pub(crate) type Loops = ((f64, f64), Vec<(usize, (f64, f64))>);
+
 /// Shared workspace mutated through the pipeline. All per-node arrays are kept
 /// in lock-step length so internal indices are valid across stages.
 pub(crate) struct Work {
@@ -38,6 +41,16 @@ pub(crate) struct Work {
     pub original_edges: Vec<(NodeId, NodeId)>,
     pub reversed: Vec<bool>,
     pub self_loop: Vec<bool>,
+
+    /// Label size per original edge (self-loops: see `loops`).
+    pub label: Vec<Option<(f64, f64)>>,
+    /// The original edge whose label a dummy carries.
+    pub label_of: Vec<Option<usize>>,
+    /// Per layer: a label row between two ranks.
+    pub label_row: Vec<bool>,
+    /// Labelled self-loops per real node: its own size, and each loop's
+    /// edge and label size, in order. The node's `w`/`h` grow to hold them.
+    pub loops: HashMap<usize, Loops>,
 }
 
 impl Work {
@@ -63,6 +76,9 @@ impl Work {
         let mut out_e = vec![Vec::new(); n_nodes];
         let mut in_e = vec![Vec::new(); n_nodes];
         let mut self_loop = Vec::with_capacity(g.edges.len());
+        let label = (0..g.edges.len())
+            .map(|i| g.edge_label.get(&i).copied())
+            .collect();
 
         for (i, &(u, v)) in g.edges.iter().enumerate() {
             let ui = *real_idx.get(&u).ok_or(LayoutError::UnknownNode(u))?;
@@ -99,6 +115,10 @@ impl Work {
             original_edges: g.edges.clone(),
             reversed: vec![false; g.edges.len()],
             self_loop,
+            label,
+            label_of: vec![None; n_nodes],
+            label_row: Vec::new(),
+            loops: HashMap::new(),
         })
     }
 
@@ -114,6 +134,7 @@ impl Work {
         self.x.push(0.0);
         self.y.push(0.0);
         self.order_key.push(None);
+        self.label_of.push(None);
         idx
     }
 
@@ -147,6 +168,7 @@ mod tests {
             nodes: nodes.to_vec(),
             edges: edges.to_vec(),
             node_size,
+            ..Graph::default()
         }
     }
 
@@ -195,6 +217,7 @@ mod tests {
             nodes: vec![1, 2],
             edges: vec![],
             node_size: HashMap::from([(1, (10.0, 10.0))]),
+            ..Graph::default()
         };
         assert_eq!(
             Work::from_input(&g).err(),
@@ -209,7 +232,14 @@ mod tests {
         let idx = w.add_dummy();
         assert_eq!(idx, before);
         assert_eq!(w.node_count(), before + 1);
-        for len in [w.w.len(), w.h.len(), w.rank.len(), w.x.len(), w.y.len()] {
+        let lens = [
+            w.w.len(),
+            w.h.len(),
+            w.rank.len(),
+            w.x.len(),
+            w.label_of.len(),
+        ];
+        for len in lens {
             assert_eq!(len, before + 1);
         }
         assert!(matches!(w.kinds[idx], NodeKind::Dummy));

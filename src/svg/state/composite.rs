@@ -307,6 +307,13 @@ pub(super) fn draw_composites(
 /// computed independently of drawing so canvas sizing can see the real
 /// (text-dependent) extent before the `SvgBuilder` exists — the same
 /// measure-then-size two-pass pattern used for node/composite bounds.
+/// Space between a state and a note beside it.
+pub(super) const NOTE_GAP: f64 = 14.0;
+
+pub(super) fn note_width(note: &StateNote, font_size: f64) -> f64 {
+    (crate::svg::metrics::text_width(&note.text, 7.0, font_size) + 20.0).max(80.0)
+}
+
 pub(super) fn note_box(
     note: &StateNote,
     id_to_u32: &HashMap<String, NodeId>,
@@ -326,11 +333,11 @@ pub(super) fn note_box(
     } else {
         return None;
     };
-    let nw = (crate::svg::metrics::text_width(&note.text, 7.0, theme.font_size) + 20.0).max(80.0);
+    let nw = note_width(note, theme.font_size);
     let nh = 32.0;
     let (nx, ny) = match note.position {
-        NotePosition::RightOf => (cx + w / 2.0 + 14.0, cy - nh / 2.0),
-        NotePosition::LeftOf => (cx - w / 2.0 - 14.0 - nw, cy - nh / 2.0),
+        NotePosition::RightOf => (cx + w / 2.0 + NOTE_GAP, cy - nh / 2.0),
+        NotePosition::LeftOf => (cx - w / 2.0 - NOTE_GAP - nw, cy - nh / 2.0),
         NotePosition::Over => (cx - nw / 2.0, cy - h / 2.0 - nh - 8.0),
     };
     Some((nx, ny, nx + nw, ny + nh))
