@@ -6,6 +6,8 @@ use super::round::is_round;
 use super::route::{axes, EdgeIn, Pt, ALIGNED_EPS};
 use super::slots::Bend;
 
+/// Depth between the S bends of one bare fan.
+const BEND_STEP: f64 = 8.0;
 /// The least run off a fanning face before an S bend.
 const BEND_CLEAR: f64 = 8.0;
 
@@ -19,24 +21,27 @@ pub(super) struct Approach {
     pub(super) from_cross: f64,
 }
 
-/// A two-point edge's S bend moved `by` toward its end `which`, both
-/// approach points alike, keeping a clear stretch off that face.
+/// A two-point edge's S bend moved toward its fanning end `which` by its
+/// place `k` among the `n` same-side edges of the fan, both approach points
+/// alike: steps of at most BEND_STEP, fewer where the face leaves less room
+/// for a clear stub.
 pub(super) fn bend_toward(
     e: &EdgeIn,
     mut ap: [Option<Approach>; 2],
-    (by, which): Bend,
+    (k, n, which): Bend,
 ) -> [Option<Approach>; 2] {
-    if e.geom.2.len() != 2 || by <= 0.0 {
+    if e.geom.2.len() != 2 || k == 0 || n < 2 {
         return ap;
     }
-    let node = e.node(which);
     let f = e.axes().0;
+    let node = e.node(which);
     let o = node.center_on(f);
     for a in ap.iter_mut().flatten() {
         let dir = (a.depth - o).signum();
         let face = o + dir * axes(node.size)[f] / 2.0;
         let room = ((a.depth - face) * dir - BEND_CLEAR).max(0.0);
-        a.depth -= dir * by.min(room);
+        let step = BEND_STEP.min(room / (n - 1) as f64);
+        a.depth -= dir * step * k as f64;
     }
     ap
 }

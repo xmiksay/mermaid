@@ -8,7 +8,7 @@ use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId, RouteKey};
 
 use super::builder::{curve_basis_points, split_label_lines, SvgBuilder};
 use super::geometry::{clip_rect, clip_rect_ends, fit_edges};
-use super::graph_edges::{label_size, EdgeSet};
+use super::graph_edges::{centre_loops, label_corners, label_size, EdgeSet};
 use super::metrics::font_scale;
 use super::theme::Theme;
 
@@ -106,6 +106,7 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
         .map(|u| (u, transform(layout.node_pos[&u])))
         .collect();
     let mut edge_pts = set.routes(&layout, transform);
+    centre_loops(&mut edge_pts, |u| pos.get(&u).copied());
     let keys: Vec<Option<RouteKey>> = (0..d.relations.len())
         .map(|k| set.key(&layout, k))
         .collect();
@@ -162,7 +163,8 @@ pub(crate) fn render(d: &ClassDiagram, theme: &Theme) -> String {
         .map(|(&(u, v, _), p)| {
             curve_basis_points(&clip_rect_ends(p, sizes[u as usize], sizes[v as usize]))
         });
-    let ((dx, dy), size) = fit_edges(drawn.flatten(), (width, height), CANVAS_PAD);
+    let placed = label_corners(&set, &layout, &edge_pts);
+    let ((dx, dy), size) = fit_edges(drawn.flatten().chain(placed), (width, height), CANVAS_PAD);
     (width, height) = size;
     for p in pos.values_mut().chain(edge_pts.values_mut().flatten()) {
         p.0 += dx;

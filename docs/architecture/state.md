@@ -74,4 +74,5 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   label row between the two ranks; a labelled self-loop gets room to the
   right of its state and loops out through its label. A transition to or
   from a composite is not laid out, so its label keeps the midpoint
-  placement (and can still land on a frame).
+  placement (and can still land on a frame or a state beside it) — laying
+  those out is #397.

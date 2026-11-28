@@ -1,0 +1,6 @@
+classDiagram
+  A --> A : self ref
+  A "1" --> "*" B : owns many
+  A --> B : also uses
+  B --> A : back link
+  B <|-- C

@@ -8,7 +8,7 @@ use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId};
 
 use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::{clip_rect_ends, fit_edges};
-use super::graph_edges::{label_size, EdgeSet};
+use super::graph_edges::{centre_loops, label_corners, label_size, EdgeSet};
 use super::theme::Theme;
 
 mod entity;
@@ -92,14 +92,19 @@ pub(crate) fn render(d: &ErDiagram, theme: &Theme) -> String {
         };
         (tx + CANVAS_PAD, ty + CANVAS_PAD)
     };
-    let routes = set.routes(&layout, transform);
+    let mut routes = set.routes(&layout, transform);
+    centre_loops(&mut routes, |u| {
+        layout.node_pos.get(&u).map(|&p| transform(p))
+    });
     let drawn = routes
         .iter()
         .filter(|(_, p)| p.len() >= 2)
         .map(|(&(u, v, _), p)| {
             curve_basis_points(&clip_rect_ends(p, sizes[u as usize], sizes[v as usize]))
         });
-    let ((dx, dy), (width, height)) = fit_edges(drawn.flatten(), (width, height), CANVAS_PAD);
+    let placed = label_corners(&set, &layout, &routes);
+    let ((dx, dy), (width, height)) =
+        fit_edges(drawn.flatten().chain(placed), (width, height), CANVAS_PAD);
     let transform = move |p: (f64, f64)| {
         let (x, y) = transform(p);
         (x + dx, y + dy)

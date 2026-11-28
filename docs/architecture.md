@@ -172,8 +172,14 @@ on labels-long (every label shown), else per fixture against
 ends sharing a point do not run doubled (within 6px for 30px past the first
 20px) and that ends on one node do not cross within 30px of it — strict on
 the named fans, else per fixture against `baseline-fans.txt`
-(`doubled,crossing`). Baselines captured before #402 guard against
-regressions:
+(`doubled,crossing`). `edge_through.rs` counts class/state/ER/requirement
+edges through nodes they do not end on, never more than master
+(`baseline-through.txt`). `baseline-grazes.txt` keeps master's
+detours-off values (a negative depth: how far an edge then ran *inside* the
+node; nodes are read by `flow_nodes.rs`, so label rects never count); the
+two pairs added in #404 (dense `14:7`, d403-f238 `8:11`) come from the label
+layout and are the same with detours off. Baselines captured before #402
+guard against regressions:
 `baseline-paths.txt` (class/ER/requirement/state edge points, compared up to
 one translation), `baseline-counts.txt`
 (flowchart sample label collisions) and `baseline-heads.txt` (flowchart
@@ -351,9 +357,14 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   row, shortest edges first — and that gap opens a **label row**: an extra
   layer, so every edge crossing the gap gets a dummy there, and the labelled
   edge's dummy is sized to its label. The row takes part in crossing
-  minimisation like any layer; in coordinate assignment its dummies sit at
+  minimisation like any layer; in coordinate assignment its dummies aim at
   the mean of their two neighbours (not a one-sided median), so a labelled
-  edge runs straight through its label, and same-layer non-overlap
+  edge runs straight through its label — clamped into each neighbour's
+  **corridor** (over that end, half a node gap clear of the nearest boxed
+  node or label beside it in its layer; half-way between the two corridors
+  when they do not meet), so the half-gap run from a label into its end
+  never cuts through the end's neighbour (the class/ER/requirement
+  renderers have no detour engine) — and same-layer non-overlap
   (`node_gap`) keeps labels clear of each other and of every other edge's
   dummy. Vertically a label row is as tall as its tallest label with half a
   `layer_gap` either side; **gaps without a label keep their height, and a
@@ -361,19 +372,25 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   The label's waypoint gets two neighbours on the flow axis, half the label
   either side, so a basis curve passes exactly through the label's centre
   and runs straight across it. `Layout::edge_labels[i]` gives the waypoint
-  index and centre; a labelled edge keeps its own route (`own_route`, also
-  set for parallel edges routed through dummies, which `edge_points` would
-  collapse onto one polyline) under the `RouteKey` `(u, v, Some(i))`, and
+  index and centre; a labelled edge keeps its own route (`own_route`) under
+  the `RouteKey` `(u, v, Some(i))`, and
   `Layout::routes()` returns every route by key. Renderers move routes by key
   (subgraph transposes, region stacking, namespace pushes) and read the label
   point back with `label_on`, which declines when a renderer rebuilt the
   route (then the label falls back to the midpoint pass below). **Back
   edges** need nothing extra: the label dummy is on the reversed chain.
   A **labelled self-loop** widens its node's layout footprint to the right by
-  `LOOP_GAP` + the label width (later loops further out); the loop leaves the
-  right face above the label, runs down through the label's centre and back
-  in below it. Edges that the layout never sees (to a subgraph / composite
-  cluster) keep the midpoint placement.
+  `LOOP_GAP` + the label width (each further loop half a node gap wider);
+  chains and the loop itself use the node's real centre, not its widened
+  footprint's. Like every route the loop starts and ends at that centre
+  (renderers clip it onto the right face), runs out above the label, down
+  through its centre and back in below it. Class and ER take a route's first
+  and last points as the node centres when clipping, so every self-loop route
+  — a plain one starts on the top face — is set to start and end there
+  (`graph_edges::centre_loops`). The canvas holds every placed label
+  (`graph_edges::label_corners`, also requirement). Edges that the layout
+  never sees (to a subgraph / composite cluster) keep the midpoint placement:
+  laying those out is #397.
 - **Opposite edge pairs** — when both `(u, v)` and `(v, u)` are routed, they
   otherwise share one reversed polyline, so the two curves and their labels
   collapse onto one segment (the second label sits hidden under the first,

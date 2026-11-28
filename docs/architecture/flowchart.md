@@ -62,22 +62,21 @@ drawing both use them.
   toward an unmarked end to make room; a gap too tight for both lead-ins draws
   straight. Unmarked ends get no lead-in. The stroke width comes from
   `linkStyle` only when it is a finite number ≥ 0 (`EdgeIn::stroke`).
-- **Slots by run** (`src/svg/flowchart/slots.rs`, rect-like nodes; #404).
-  The movable ends on one face of one node are sorted by the cross
-  coordinate their edges come from, and each run of one kind (the marker —
-  arrow / circle / cross — or bare) in that order takes one slot, so lines
-  do not cross by the node. Ends of one marker in a run coincide, as
-  upstream (fan-ins meet in one arrowhead); a run of several **bare** ends
-  instead spreads over its slot (10px apart, less on a narrow face), and
-  their two-point edges' S bends are **staggered** (`approach.rs`,
-  `bend_toward`): on each side of the fanning node the farther an edge heads
-  out the nearer the node it bends, 8px a step, so a fan reads as a comb and
-  never runs doubled. When a face is too narrow to hold its runs without
-  their markers overlapping (half a marker each side), the ends group by
-  kind instead, ordered by the mean of where they come from: lines crossing
-  by the node read better than heads on top of each other (manyk). Slots sit
-  side by side, centred on the face, neighbours half of each one's marker
-  width + 4 apart. Different kinds are never
+- **Slots by kind** (`src/svg/flowchart/slots.rs`, rect-like nodes). Ends on
+  one face of one node are grouped by kind: the marker (arrow / circle /
+  cross) or bare. Same-kind ends coincide, as upstream (fan-ins meet in one
+  arrowhead, fans leave one point); kinds are ordered by the mean cross
+  coordinate their edges come from (`runs_on`). A marked kind whose ends come
+  from both sides of a fixed end's source takes one slot per side, where
+  those fit beside it (#404: two replies meeting in one head across a bare
+  routed request). In a **bare fan** the same-side edges would bend at one
+  depth and run doubled along their shared sideways stretch, so their S
+  bends are **staggered** (`approach.rs`, `bend_toward`): the innermost
+  keeps its bend, each further-out one bends 8px nearer the node (less on a
+  short stub); a side with a single edge, or one a fixed end's line heads
+  out on (it would then cross the runs by the node), is left as it is.
+  Slots sit side by side, centred on the face, neighbours half of each
+  one's marker width + 4 apart. Different kinds are never
   stacked, and no tip ever leaves its node: on a face too narrow the spacing
   is compressed as far as needed to keep every slot centre 4px inside the
   face's corners, so markers wider than the face overlap rather than detach
@@ -89,8 +88,13 @@ drawing both use them.
   unmarked routed) — keep their place and take no slot: the movable row is
   laid out as if they were absent and only moves aside, just far enough,
   where a slot would land within both half-widths + 4 of where a fixed end
-  actually lands (`clear_fixed`), and never so far that a slot leaves the
-  face. A lone movable end therefore stays centred, and an aligned edge whose
+  actually lands (two bare ends may share a point), and never so far that a
+  slot leaves the face (`clear_fixed`). Then every slot is kept on the side
+  of each fixed end (self-loops aside) that its edges come from
+  (`beside_fixed`, #404); where that would overrun the face, the row is
+  pulled back onto it unless a slot then lands on a fixed end, and an end
+  still on the wrong side drops its slot and is clipped on its own ray like
+  the fixed ends. A lone movable end therefore stays centred, and an aligned edge whose
   end had to move takes its other end along (within the narrower face) so it
   stays straight.
 - **Unchanged (clip-first, master's route):** opposite pairs (the
@@ -196,6 +200,9 @@ its new ones added, as the scene does with markers).
   label's box (`keeps_label`), so a detour never removes or moves a label.
 
 ## Edge labels (#404)
+
+Labels on edges to a subgraph keep the midpoint placement: laying those
+edges out is #397.
 
 Each labelled edge passes its label size to the layout, which gives it a
 label dummy in a label row (see the architecture reference); the label is

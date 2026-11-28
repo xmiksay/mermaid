@@ -70,15 +70,10 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                 let row = w.label_row.get(li).copied().unwrap_or(false);
                 for (i, &v) in layer.iter().enumerate() {
                     let target = if row {
-                        // A label row's dummies sit between their two ends,
-                        // so an edge runs straight through its label.
-                        let ends = w.in_e[v].iter().map(|&e| x[w.edges[e].src]);
-                        let ends = ends.chain(w.out_e[v].iter().map(|&e| x[w.edges[e].dst]));
-                        let (sum, k) = ends.fold((0.0, 0.0), |(s, k), p| (s + p, k + 1.0));
-                        if k == 0.0 {
-                            continue;
+                        match row_target(w, &x, v, node_gap) {
+                            Some(t) => t,
+                            None => continue,
                         }
-                        sum / k
                     } else {
                         let edges = if look_up { &w.in_e[v] } else { &w.out_e[v] };
                         if edges.is_empty() {
@@ -145,6 +140,47 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
         }
     }
     w.x = x;
+}
+
+/// Where a label row's dummy `v` aims: between its two ends, so an edge
+/// runs straight through its label — but within each end's corridor (over
+/// the end, clear of the nodes beside it in its layer by half a node gap),
+/// so the half-gap run from the label into an end never cuts through its
+/// neighbour; where the ends' corridors do not meet, half-way between them.
+fn row_target(w: &Work, x: &[f64], v: usize, node_gap: f64) -> Option<f64> {
+    let ends: Vec<usize> = w.in_e[v]
+        .iter()
+        .map(|&e| w.edges[e].src)
+        .chain(w.out_e[v].iter().map(|&e| w.edges[e].dst))
+        .collect();
+    if ends.is_empty() {
+        return None;
+    }
+    let t = ends.iter().map(|&u| x[u]).sum::<f64>() / ends.len() as f64;
+    let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+    for &u in &ends {
+        let layer = &w.layers[w.rank[u]];
+        let i = w.pos[u];
+        // The nearest neighbour with a box: edge dummies take no room.
+        let boxed = |n: &&usize| w.w[**n] > 0.0;
+        let side = |j: Option<&usize>, dir: f64| {
+            j.map_or(dir * f64::INFINITY, |&n| {
+                x[n] - dir * (w.w[n] / 2.0 + node_gap / 2.0)
+            })
+        };
+        lo = lo.max(side(layer[..i].iter().rev().find(boxed), -1.0));
+        hi = hi.min(side(
+            layer.get(i + 1..).and_then(|r| r.iter().find(boxed)),
+            1.0,
+        ));
+    }
+    // No common corridor: half-way between the two keeps both runs off the
+    // corners as far as either can be.
+    Some(if lo <= hi {
+        t.clamp(lo, hi)
+    } else {
+        (lo + hi) / 2.0
+    })
 }
 
 #[cfg(test)]

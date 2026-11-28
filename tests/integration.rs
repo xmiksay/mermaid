@@ -13,6 +13,8 @@ mod edge_fans;
 mod edge_heads;
 #[path = "integration/edge_labels.rs"]
 mod edge_labels;
+#[path = "integration/edge_through.rs"]
+mod edge_through;
 #[path = "integration/flow_nodes.rs"]
 mod flow_nodes;
 #[path = "integration/svg_read.rs"]

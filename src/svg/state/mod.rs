@@ -8,7 +8,7 @@ use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId, RouteKey};
 
 use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::fit_edges;
-use super::graph_edges::{label_size, EdgeSet};
+use super::graph_edges::{label_corners, label_size, EdgeSet};
 use super::interact::{close_click, open_click};
 use super::theme::Theme;
 
@@ -199,8 +199,9 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         .enumerate()
         .filter_map(|(k, tr)| line(k, tr, &pos, &boxes, &routed))
         .flat_map(|l| curve_basis_points(&l));
+    let placed = label_corners(&set, &layout, &routed);
     let ((ex, ey), (width, height)) = fit_edges(
-        drawn.map(|(x, y)| (x + shift_x, y + shift_y)),
+        drawn.chain(placed).map(|(x, y)| (x + shift_x, y + shift_y)),
         (max_x + shift_x + CANVAS_PAD, max_y + shift_y + CANVAS_PAD),
         CANVAS_PAD,
     );

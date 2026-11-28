@@ -1,0 +1,14 @@
+requirementDiagram
+requirement r1 {
+id: 1
+text: t
+risk: high
+verifymethod: test
+}
+element e1 {
+type: sim
+}
+e1 - satisfies -> r1
+e1 - verifies -> r1
+e1 - traces -> r1
+r1 - contains -> r1

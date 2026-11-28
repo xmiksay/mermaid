@@ -43,8 +43,11 @@ pub(crate) fn reserve_loops(w: &mut Work, sizes: &HashMap<usize, (f64, f64)>) {
 /// How far loop `k`'s legs run from the node's middle, for an `lh`-tall
 /// label.
 fn leg(lh: f64, k: usize) -> f64 {
-    lh / 2.0 + 8.0 + 6.0 * k as f64
+    lh / 2.0 + 8.0 + LOOP_STEP * k as f64
 }
+
+/// How much wider each further loop on one node runs: half a node gap.
+const LOOP_STEP: f64 = 20.0;
 
 /// Pick each labelled edge's label row and open those rows: ranks shift
 /// down past every opened gap. Returns, per original edge, the layer its
@@ -88,8 +91,10 @@ pub(crate) fn open_rows(w: &mut Work) -> Vec<Option<usize>> {
 }
 
 /// The polyline of each labelled self-loop on node `n` (its real centre
-/// `c`), and the waypoint index of its label: out of the right face, round
-/// through the label's centre, and back in. Later loops go further out.
+/// `c`), and the waypoint index of its label. Like every route it starts and
+/// ends at the centre (renderers clip it onto the face): out of the right
+/// face, round through the label's centre, and back in. Later loops go
+/// further out and leave the face further from its middle, so they nest.
 pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<(f64, f64)>)> {
     let Some(((ow, oh), loops)) = w.loops.get(&n) else {
         return Vec::new();
@@ -97,6 +102,7 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
     let (hw, hh) = (ow / 2.0, oh / 2.0);
     let face = c.0 + hw;
     let mut x = face;
+    let last = loops.len().saturating_sub(1);
     loops
         .iter()
         .enumerate()
@@ -104,21 +110,25 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
             x += LOOP_GAP;
             let lx = x + lw / 2.0;
             x += lw;
-            // The legs run clear above and below the label (each further
-            // loop wider), leaving and meeting the face within its height.
             let dy = leg(lh, k);
-            let at_face = dy.min(hh - 3.0).max(0.0);
+            let at_face = (hh - 3.0 - 6.0 * (last - k) as f64).min(dy).max(0.0);
+            let out = face + LOOP_OUT;
             let pts = vec![
-                (face, c.1 - at_face),
+                c,
+                (out, c.1 - at_face),
                 (lx, c.1 - dy),
                 (lx, c.1),
                 (lx, c.1 + dy),
-                (face, c.1 + at_face),
+                (out, c.1 + at_face),
+                c,
             ];
             (i, pts)
         })
         .collect()
 }
 
+/// How far past the face a loop's first and last bend sit.
+const LOOP_OUT: f64 = 4.0;
+
 /// The waypoint index of a self-loop's label in [`loop_routes`].
-pub(crate) const LOOP_LABEL_AT: usize = 2;
+pub(crate) const LOOP_LABEL_AT: usize = 3;
