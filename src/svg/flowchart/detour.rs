@@ -63,7 +63,8 @@ impl DetourEdge<'_> {
     /// runs through the label.
     fn keeps_label(&self, ctrl: &[Pt], samples: &[Pt]) -> bool {
         self.label.is_none_or(|(_, (c, size))| {
-            ctrl.contains(&c)
+            ctrl.iter()
+                .any(|p| (p.0 - c.0).abs() < 1e-6 && (p.1 - c.1).abs() < 1e-6)
                 && samples
                     .iter()
                     .any(|p| (p.0 - c.0).abs() <= size.0 / 2.0 && (p.1 - c.1).abs() <= size.1 / 2.0)

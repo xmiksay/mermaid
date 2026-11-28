@@ -15,6 +15,8 @@ pub(super) struct EdgeSet {
     pub(super) edges: Vec<(NodeId, NodeId)>,
     pub(super) labels: HashMap<usize, Pt>,
     pub(super) index: Vec<Option<usize>>,
+    /// Each labelled diagram edge's label size, as drawn.
+    drawn: HashMap<usize, Pt>,
 }
 
 impl EdgeSet {
@@ -31,14 +33,16 @@ impl EdgeSet {
             edges: Vec::new(),
             labels: HashMap::new(),
             index: Vec::with_capacity(items.len()),
+            drawn: HashMap::new(),
         };
-        for item in items {
+        for (k, item) in items.iter().enumerate() {
             let Some(e) = ends(item) else {
                 set.index.push(None);
                 continue;
             };
             let i = set.edges.len();
             if let Some((w, h)) = label(item) {
+                set.drawn.insert(k, (w, h));
                 set.labels
                     .insert(i, if horizontal { (h, w) } else { (w, h) });
             }
@@ -73,6 +77,44 @@ impl EdgeSet {
     pub(super) fn label_at(&self, layout: &Layout, k: usize, route: &[Pt]) -> Option<Pt> {
         let i = self.index.get(k).copied().flatten()?;
         layout.label_on(i, route)
+    }
+}
+
+/// Two corners of each placed label's box: what the canvas has to hold
+/// besides the nodes and curves (a self-loop's label sits past every node).
+pub(super) fn label_corners(
+    set: &EdgeSet,
+    layout: &Layout,
+    routes: &HashMap<RouteKey, Vec<Pt>>,
+) -> Vec<Pt> {
+    let mut out = Vec::new();
+    for (&k, &(w, h)) in &set.drawn {
+        let route = set.key(layout, k).and_then(|key| routes.get(&key));
+        if let Some((x, y)) = route.and_then(|r| set.label_at(layout, k, r)) {
+            out.extend([(x - w / 2.0, y - h / 2.0), (x + w / 2.0, y + h / 2.0)]);
+        }
+    }
+    out
+}
+
+/// Start and end every self-loop route at its node's centre (`centre`):
+/// renderers that clip a route's ends from its first and last points, taken
+/// as the node centres, would otherwise push a loop that starts on the face
+/// off its node.
+pub(super) fn centre_loops(
+    routes: &mut HashMap<RouteKey, Vec<Pt>>,
+    centre: impl Fn(NodeId) -> Option<Pt>,
+) {
+    for (&(u, v, _), p) in routes.iter_mut() {
+        let Some(c) = (u == v).then(|| centre(u)).flatten() else {
+            continue;
+        };
+        if let Some(first) = p.first_mut() {
+            *first = c;
+        }
+        if let Some(last) = p.last_mut() {
+            *last = c;
+        }
     }
 }
 

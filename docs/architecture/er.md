@@ -34,7 +34,9 @@ Parser: `src/parse/er/` · Renderer: `src/svg/er/`.
   `layer_gap` only has to clear the glyph reach on each side —
   `2 · (CARD_MAX_REACH + GLYPH_CLEAR)`, never narrower than the sugiyama
   default (`src/svg/er/mod.rs`). Labels in `direction LR` reserve their width
-  across the gap, as the layout runs transposed.
+  across the gap, as the layout runs transposed. Self-loop routes start and
+  end at the entity's centre (`centre_loops`), so their glyphs sit on its
+  face; a labelled one loops out through its label.
 - ER Crow's-Foot markers are drawn as explicit paths (`draw_cardinality`),
   positioned along the edge from the entity boundary. The crow's foot is **wide
   at the entity border and converges to a single point** one marker length out

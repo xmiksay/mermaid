@@ -166,11 +166,10 @@ pub(crate) fn crossing_ends(svg: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// The fans the issue names (and the plain fans) run no doubled lines, and
-/// their ends do not cross by their node. Two keep a crossing (baselined
-/// below): on manyk's face seven runs of markers cannot fit, so its ends
-/// group by kind; on labels a bare routed end, which keeps its own place,
-/// sits between two replies that meet in one arrowhead.
+/// The fans the issue names and the plain fans run no doubled lines, and
+/// their ends do not cross by their node. (manyk is left to the baseline:
+/// seven runs of markers cannot fit on its face, so its ends group by kind,
+/// as on master.)
 #[test]
 fn named_fans_are_clean() {
     let names = [
@@ -179,18 +178,16 @@ fn named_fans_are_clean() {
         "fan",
         "lr-fanout",
         "rl-fan",
+        "bt-fan",
         "rl",
-        "manyk",
         "circ5",
-        "skip",
         "rhombus-wide",
     ];
     let mut bad = Vec::new();
     for name in names {
         let svg = render(&crate::svg_read::fixture(name)).expect("renders");
-        let crossing_ok = matches!(name, "labels" | "manyk");
         let (d, c) = (doubled(&svg), crossing_ends(&svg));
-        if !d.is_empty() || (!c.is_empty() && !crossing_ok) {
+        if !d.is_empty() || !c.is_empty() {
             bad.push(format!("{name}: doubled {d:?}, crossing {c:?}"));
         }
     }

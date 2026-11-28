@@ -53,9 +53,8 @@ pub struct Layout {
     /// Labelled edges are left out of `edge_points`.
     pub edge_labels: Vec<Option<EdgeLabel>>,
     /// Per input edge index: whether it keeps a route of its own in
-    /// [`Layout::routes`] — a labelled edge, or one of several parallel
-    /// edges routed through dummies (in `edge_points` they would share one
-    /// polyline and run doubled).
+    /// [`Layout::routes`] — a labelled edge. (Unlabelled parallel edges
+    /// still share one polyline in `edge_points`, as before.)
     pub own_route: Vec<bool>,
     pub width: f64,
     pub height: f64,

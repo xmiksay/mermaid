@@ -195,3 +195,45 @@ fn under_label_check_sees_an_edge_under_a_foreign_label() {
     assert_eq!(under_labels(&svg(52.0)), 1);
     assert_eq!(under_labels(&svg(90.0)), 0);
 }
+
+/// Labelled self-loops stay on their node in every renderer: each edge end
+/// of these fixtures lies on a node outline.
+#[test]
+fn labelled_loops_stay_attached() {
+    let names = [
+        "class-loop",
+        "er-loop",
+        "degen5",
+        "n-ersl",
+        "n-classsl",
+        "req-loop",
+    ];
+    let mut bad = Vec::new();
+    for name in names {
+        let svg = render(&crate::svg_read::fixture(name)).expect("renders");
+        let ns = nodes(&svg);
+        for (i, e) in drawn(&svg).iter().enumerate() {
+            let ends = [e.raw[0], e.raw[e.raw.len() - 1]];
+            if ends.iter().any(|&p| !ns.iter().any(|n| n.on_outline(p))) {
+                bad.push(format!("{name}: edge {i} {ends:?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "loose ends:\n{}", bad.join("\n"));
+}
+
+/// The canvas holds every label, a self-loop's past every node included.
+#[test]
+fn labels_stay_on_the_canvas() {
+    let mut bad = Vec::new();
+    for (name, src) in graph_sources(&GRAPH) {
+        let svg = render(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (w, h) = crate::svg_read::view_box(&svg);
+        for l in labels(&svg) {
+            if l.0 .0 < -0.5 || l.0 .1 < -0.5 || l.0 .2 > w + 0.5 || l.0 .3 > h + 0.5 {
+                bad.push(format!("{name}: {}", l.1));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "labels off the canvas:\n{}", bad.join("\n"));
+}

@@ -211,11 +211,20 @@ pub(crate) fn render(d: &RequirementDiagram, theme: &Theme) -> String {
             Some((clip_rect_ends(&pts, (a.2, a.3), (b.2, b.3)), at))
         })
         .collect();
+    // Placed labels count too: a self-loop's label sits past every box.
+    let placed = d.relations.iter().zip(&lines).filter_map(|(rel, l)| {
+        let ((x, y), (w, h)) = (
+            l.as_ref()?.1?,
+            relations::label_size(rel.kind, theme.font_size),
+        );
+        Some([(x - w / 2.0, y - h / 2.0), (x + w / 2.0, y + h / 2.0)])
+    });
     let ((dx, dy), (width, height)) = fit_edges(
         lines
             .iter()
             .flatten()
-            .flat_map(|l| curve_basis_points(&l.0)),
+            .flat_map(|l| curve_basis_points(&l.0))
+            .chain(placed.flatten()),
         ((max_x + PAD).max(300.0), (max_y + PAD).max(120.0)),
         PAD,
     );

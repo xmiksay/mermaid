@@ -51,7 +51,10 @@ Parser: `src/parse/class/` · Renderer: `src/svg/class/`.
   near each edge end. They reserve no layout room: only the relation label
   (`A --> B : label`) gets its place in the layout — a label dummy in a label
   row between the ranks (#404) — and is drawn there; `namespace` pushes move
-  routes by `RouteKey`, so a labelled relation keeps its own route. Token scanning is quote-aware so cards like `"1..*"`
+  routes by `RouteKey`, so a labelled relation keeps its own route. Ends
+  are clipped from a route's first and last points as the class centres, so
+  self-loop routes are set to start and end at the centre
+  (`centre_loops`): a loop leaves and re-enters its class's face. Token scanning is quote-aware so cards like `"1..*"`
   (which embed the `..` token) don't split the line.
 - Class relation marker orientation: `ClassRelation.reversed` records whether
   the token's decorated end (triangle/diamond/circle/arrow) is on the left, at

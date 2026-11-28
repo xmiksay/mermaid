@@ -102,7 +102,12 @@ pub(crate) fn build(w: &Work) -> Layout {
         let mut waypoints: Vec<(f64, f64)> = Vec::with_capacity(chain.len() + 2);
         let mut at = None;
         for &n in &chain {
-            let (x, y) = (w.x[n], w.y[n]);
+            // A real node's own centre: one widened for labelled loops sits
+            // left of its footprint's centre.
+            let (x, y) = match w.kinds[n] {
+                NodeKind::Real(id) => node_pos.get(&id).copied().unwrap_or((w.x[n], w.y[n])),
+                NodeKind::Dummy => (w.x[n], w.y[n]),
+            };
             if w.label_of[n] == Some(orig_idx) {
                 // A basis curve passes through a waypoint only between two
                 // symmetric neighbours: these run it straight across the
@@ -129,16 +134,7 @@ pub(crate) fn build(w: &Work) -> Layout {
         edge_points.insert((orig_u, orig_v), waypoints);
     }
 
-    let mut pairs: HashMap<(NodeId, NodeId), usize> = HashMap::new();
-    for &e in &w.original_edges {
-        *pairs.entry(e).or_default() += 1;
-    }
-    let own_route: Vec<bool> = (0..w.original_edges.len())
-        .map(|i| {
-            edge_labels[i].is_some()
-                || (pairs[&w.original_edges[i]] > 1 && edge_polylines[i].len() > 2)
-        })
-        .collect();
+    let own_route: Vec<bool> = edge_labels.iter().map(Option::is_some).collect();
     bow_opposite_pairs(&mut edge_points);
 
     let width = if min_x.is_finite() {

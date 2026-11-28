@@ -148,14 +148,23 @@ pub(super) fn route_all(
         .iter()
         .map(|e| e.as_ref().map_or([None, None], approaches))
         .collect();
-    let (offsets, bends) = slot_offsets(&ins, &aps);
+    let (mut offsets, bends) = slot_offsets(&ins, &aps);
+    // A NaN offset: the end found no slot on its side and keeps its ray.
     let aps: Vec<[Option<Approach>; 2]> = aps
         .into_iter()
         .zip(&ins)
         .zip(bends)
-        .map(|((ap, e), b)| match (e, b) {
-            (Some(e), Some(b)) => bend_toward(e, ap, b),
-            _ => ap,
+        .zip(offsets.iter_mut())
+        .map(|(((mut ap, e), b), off)| {
+            for (a, o) in ap.iter_mut().zip(off.iter_mut()) {
+                if o.is_nan() {
+                    (*a, *o) = (None, 0.0);
+                }
+            }
+            match (e, b) {
+                (Some(e), Some(b)) => bend_toward(e, ap, b),
+                _ => ap,
+            }
         })
         .collect();
     let round: Vec<RoundEnd> = ins

@@ -290,6 +290,22 @@ fn a_labelled_self_loop_gets_room_beside_its_node() {
     assert!(label.center.0 - 25.0 >= cx + 20.0);
     assert_eq!(label.center.1, cy);
     assert!(label.center.0 + 25.0 <= l.width + 1e-9);
+    // Like every route it starts and ends at the node's centre.
     let pts = &l.edge_polylines[0];
-    assert_eq!((pts[0].0, pts[pts.len() - 1].0), (cx + 20.0, cx + 20.0));
+    assert_eq!((pts[0], pts[pts.len() - 1]), ((cx, cy), (cx, cy)));
+    // The node's other edges end at its centre too, not its footprint's.
+    assert_eq!(l.edge_polylines[1][0], (cx, cy));
+}
+
+#[test]
+fn further_loops_on_one_node_run_well_apart() {
+    let g = labelled(
+        &[1],
+        &[(1, 1), (1, 1)],
+        &[(0, (40.0, 18.0)), (1, (40.0, 18.0))],
+    );
+    let l = layout(&g).unwrap();
+    let (a, b) = (&l.edge_polylines[0], &l.edge_polylines[1]);
+    let at = l.label(0).unwrap().at;
+    assert!(b[at - 1].1 <= a[at - 1].1 - 19.0, "{a:?} {b:?}");
 }
