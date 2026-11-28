@@ -1,0 +1,6 @@
+stateDiagram-v2
+  [*] --> Work
+  Work --> Work : tick
+  Work --> Work : poll again
+  Work --> Work : third loop
+  Work --> Done : finish

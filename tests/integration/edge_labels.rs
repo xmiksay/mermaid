@@ -240,36 +240,53 @@ fn labels_stay_on_the_canvas() {
     assert!(bad.is_empty(), "labels off the canvas:\n{}", bad.join("\n"));
 }
 
-/// A labelled self-loop's head (flowchart, state) meets its face square-on,
-/// and the heads of two loops on one node keep a marker's width apart.
+/// On a node with a labelled self-loop (flowchart, state): the loop's head
+/// meets its face square-on, no two heads — any edge's — sit within a
+/// marker's width of each other, and no tail starts within a marker's width
+/// of a loop's head.
 #[test]
 fn loop_heads_meet_their_face_square() {
-    let mut bad = Vec::new();
-    for name in [
+    let names = [
         "loops2",
         "state-loop",
         "state-loops2",
         "class-loop",
         "req-loop",
-    ] {
+        "loop-sq1",
+        "loop-l3",
+        "loop-l3f",
+    ];
+    let mut bad = Vec::new();
+    for name in names {
         let svg = render(&crate::svg_read::fixture(name)).expect("renders");
         let ns = nodes(&svg);
         let marks = markers(&svg);
-        let mut heads: Vec<(usize, Pt)> = Vec::new();
-        for e in drawn(&svg) {
-            let (s, t) = (e.curve[0], e.curve[e.curve.len() - 1]);
-            let on = |p: Pt| ns.iter().position(|n| n.on_outline(p));
-            let (Some(a), Some(b)) = (on(s), on(t)) else {
+        let es = drawn(&svg);
+        let on = |p: Pt| ns.iter().position(|n| n.on_outline(p));
+        // Per end: node, tip, marker width (0 bare), whether a loop's.
+        let mut ends: Vec<(usize, Pt, f64, bool)> = Vec::new();
+        for e in &es {
+            let tips = [e.curve[0], e.curve[e.curve.len() - 1]];
+            let (Some(a), Some(b)) = (on(tips[0]), on(tips[1])) else {
                 continue;
             };
-            if a != b || e.curve.len() < 8 {
-                continue;
-            }
-            let b4 = ns[b].b;
-            for (which, tip, back) in [(0, s, e.curve[6]), (1, t, e.curve[e.curve.len() - 7])] {
-                if e.marks[which].is_none() {
+            let looped = a == b && e.curve.len() >= 8;
+            for (which, node) in [(0, a), (1, b)] {
+                let wide = e.marks[which]
+                    .as_ref()
+                    .and_then(|m| marks.get(m))
+                    .map_or(0.0, |m| m.1 * e.stroke);
+                ends.push((node, tips[which], wide, looped));
+                if !looped || wide == 0.0 {
                     continue;
                 }
+                let tip = tips[which];
+                let back = if which == 0 {
+                    e.curve[6]
+                } else {
+                    e.curve[e.curve.len() - 7]
+                };
+                let b4 = ns[node].b;
                 let (dx, dy) = (tip.0 - back.0, tip.1 - back.1);
                 let side = (tip.0 - b4.0).abs() < 1.0 || (tip.0 - b4.2).abs() < 1.0;
                 let slant = if side {
@@ -278,21 +295,30 @@ fn loop_heads_meet_their_face_square() {
                     dx.abs() / dy.abs().max(1e-9)
                 };
                 if slant > 0.18 {
-                    bad.push(format!("{name}: head at {tip:?} slants {slant:.2}"));
+                    bad.push(format!("{name}: loop head at {tip:?} slants {slant:.2}"));
                 }
-                // Heads on one node keep a marker's width apart.
-                let wide = e.marks[which]
-                    .as_ref()
-                    .and_then(|m| marks.get(m))
-                    .map_or(0.0, |m| m.1 * e.stroke);
-                if heads.iter().any(|&(n, p)| n == b && dist(p, tip) < wide) {
-                    bad.push(format!("{name}: loop heads overlap at {tip:?}"));
-                }
-                heads.push((b, tip));
             }
         }
-        if heads.is_empty() {
-            bad.push(format!("{name}: no loop heads found"));
+        let loop_nodes: Vec<usize> = ends.iter().filter(|e| e.3).map(|e| e.0).collect();
+        if loop_nodes.is_empty() {
+            bad.push(format!("{name}: no loop found"));
+        }
+        for (i, a) in ends.iter().enumerate() {
+            for b in &ends[i + 1..] {
+                if a.0 != b.0 || !loop_nodes.contains(&a.0) {
+                    continue;
+                }
+                let d = dist(a.1, b.1);
+                let heads = a.2 > 0.0 && b.2 > 0.0 && d < a.2.max(b.2);
+                let tail_on_loop_head = (a.2 == 0.0 && b.3 && b.2 > 0.0 && d < b.2)
+                    || (b.2 == 0.0 && a.3 && a.2 > 0.0 && d < a.2);
+                if heads || tail_on_loop_head {
+                    bad.push(format!(
+                        "{name}: ends at {:?} and {:?} {d:.1} apart",
+                        a.1, b.1
+                    ));
+                }
+            }
         }
     }
     assert!(bad.is_empty(), "loop heads:\n{}", bad.join("\n"));

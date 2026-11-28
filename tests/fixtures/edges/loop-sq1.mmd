@@ -1,0 +1,11 @@
+stateDiagram-v2
+  [*] --> Hub
+  Hub --> Hub : poll
+  Hub --> A : go a
+  Hub --> B : go b
+  Hub --> C : go c
+  Hub --> D : go d
+  A --> Hub : back a
+  B --> Hub : back b
+  C --> Hub : back c
+  D --> Hub : back d

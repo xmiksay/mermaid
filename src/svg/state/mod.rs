@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::parse::{FlowDirection, NotePosition, StateDiagram, StateTransition};
-use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId, RouteKey};
+use crate::sugiyama::{layout_with, loop_face, Graph, LayoutConfig, NodeId, RouteKey};
 
 use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::fit_edges;
@@ -15,6 +15,7 @@ use super::theme::Theme;
 mod composite;
 use composite::*;
 mod edges;
+mod square;
 use edges::*;
 mod shapes;
 use shapes::*;
@@ -40,10 +41,29 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     }
 
     let dir = d.direction;
+    // A state with labelled self-loops grows to hold their ends apart on
+    // its loop face, and its other ends apart on its flow faces, where they
+    // are squared (#404).
+    let across = matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft);
     let sizes: Vec<(f64, f64)> = d
         .states
         .iter()
-        .map(|s| state_size(s, theme.font_size))
+        .map(|s| {
+            let touches = |t: &&StateTransition| t.from == s.id || t.to == s.id;
+            let own = |t: &&StateTransition| t.from == t.to;
+            let ts = d.transitions.iter().filter(touches);
+            let loops = ts.clone().filter(|t| own(t) && t.label.is_some()).count();
+            let (w, h) = state_size(s, theme.font_size);
+            if loops == 0 {
+                return (w, h);
+            }
+            let flow_face = square::face_for(ts.filter(|t| !own(t)).count());
+            if across {
+                (w.max(loop_face(loops)), h.max(flow_face))
+            } else {
+                (w.max(flow_face), h.max(loop_face(loops)))
+            }
+        })
         .collect();
     let id_to_u32: HashMap<String, NodeId> = d
         .states
@@ -186,7 +206,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     let shift_y = (CANVAS_PAD - min_y).max(0.0);
     type Pts = Vec<(f64, f64)>;
     // A state with a labelled self-loop keeps its side face for the loop:
-    // routed heads that would land there meet a flow face square instead.
+    // its routed ends meet its flow faces square, spread apart instead.
     let flow = usize::from(matches!(
         dir,
         FlowDirection::TopDown | FlowDirection::BottomTop
@@ -197,14 +217,22 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         .filter(|t| t.from == t.to && t.label.is_some())
         .map(|t| t.to.as_str())
         .collect();
+    let cands = square::candidates(
+        &d.transitions,
+        &looped,
+        |k| keys[k].and_then(|key| routed.get(&key)),
+        |id| endpoint_clip(id, &id_to_u32, &d.states, &sizes, &pos, &boxes),
+    );
+    let squared = square::plan(&cands, d.transitions.len(), flow);
+    drop(cands);
     let line = |k: usize,
                 tr: &StateTransition,
                 pos: &HashMap<NodeId, (f64, f64)>,
                 boxes: &HashMap<String, (f64, f64, f64, f64)>,
                 routed: &HashMap<RouteKey, Pts>| {
         let route = keys[k].and_then(|key| routed.get(&key));
-        let square = looped.contains(tr.to.as_str()).then_some(flow);
-        transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, square)
+        let at = (squared[k], flow);
+        transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, at)
     };
     let drawn = d
         .transitions

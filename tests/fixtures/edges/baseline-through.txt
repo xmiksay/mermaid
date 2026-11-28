@@ -15,6 +15,8 @@ er-rl.mmd	0
 er.mmd	0
 f2.mmd	0
 f3.mmd	0
+loop-l3.mmd	0
+loop-sq1.mmd	0
 n-classsl.mmd	0
 n-ersl.mmd	0
 n-reqsl.mmd	0
