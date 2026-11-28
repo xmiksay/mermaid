@@ -408,7 +408,10 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   — clipping toward that end point — lands it square on the face. A
   loop's ends sit close about the face's middle (a lone loop stays compact,
   its head off the corner); each further loop sits further out and runs
-  the other way round, so heads land on alternate halves of the face. Class and ER take a route's first
+  the other way round, so heads land on alternate halves of the face. The
+  flowchart and state renderers grow a node with labelled loops along that
+  face to `sugiyama::loop_face(n)`, so every loop's ends sit their full
+  spacing apart. Class and ER take a route's first
   and last points as the node centres when clipping, so every self-loop route
   — a plain one starts on the top face — is set to start and end there
   (`graph_edges::centre_loops`, plain loops only). The canvas holds every placed label

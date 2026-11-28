@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::parse::{EdgeLine, FlowDirection, FlowchartDiagram, NodeShape};
-use crate::sugiyama::{layout_with, Graph, LayoutConfig, NodeId, RouteKey};
+use crate::sugiyama::{layout_with, loop_face, Graph, LayoutConfig, NodeId, RouteKey};
 
 use super::builder::SvgBuilder;
 use super::graph_edges::{label_size, EdgeSet};
@@ -48,10 +48,25 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
     let dir = d.direction;
     // Reserve a band at the top for a frontmatter title, if present.
     let title_h = if d.title.is_some() { TITLE_BAND } else { 0.0 };
+    // A node with labelled self-loops grows along its loop face to hold
+    // their ends apart.
+    let across = matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft);
     let node_sizes: Vec<(f64, f64)> = d
         .nodes
         .iter()
-        .map(|n| node_size(n, theme.font_size))
+        .map(|n| {
+            let loops = d
+                .edges
+                .iter()
+                .filter(|e| e.from == n.id && e.to == n.id && e.label.is_some())
+                .count();
+            let (w, h) = node_size(n, theme.font_size);
+            if across {
+                (w.max(loop_face(loops)), h)
+            } else {
+                (w, h.max(loop_face(loops)))
+            }
+        })
         .collect();
     let id_to_u32: HashMap<String, NodeId> = d
         .nodes

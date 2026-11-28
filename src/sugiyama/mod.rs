@@ -146,6 +146,7 @@ pub enum LayoutError {
 mod coord;
 mod cycle;
 mod labels;
+pub use labels::loop_face;
 mod layer;
 mod order;
 mod route;

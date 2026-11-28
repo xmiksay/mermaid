@@ -58,6 +58,9 @@ labels-long.mmd	0,0
 labels.mmd	0,0
 labeltangle.mmd	0,7
 long-side.mmd	0,0
+loop-l3.mmd	0,0
+loop-l3f.mmd	0,0
+loop-sq1.mmd	0,0
 loops2.mmd	0,0
 lr-back.mmd	0,0
 lr-fanout.mmd	0,0

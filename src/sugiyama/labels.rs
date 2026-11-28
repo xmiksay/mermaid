@@ -143,12 +143,21 @@ pub(crate) fn loop_routes(w: &Work, n: usize, c: (f64, f64)) -> Vec<(usize, Vec<
 /// The straight run square off the face at each end of a loop: longer than
 /// a marker.
 const LOOP_OUT: f64 = 30.0;
-/// Room for a marker and a margin: a loop's ends sit half this either side
-/// of the face's middle.
-const END_GAP: f64 = 22.0;
+/// Room for the widest marker (a requirement's ⊕) and a margin: a loop's
+/// ends sit half this either side of the face's middle.
+const END_GAP: f64 = 30.0;
 /// How much further from the middle each further loop's ends sit: a head
-/// keeps half a marker and a margin from the bare end beside it.
-const END_STEP: f64 = 14.0;
+/// keeps a marker's width from the end beside it.
+const END_STEP: f64 = 20.0;
+
+/// The face height `n` labelled self-loops on one node need for their ends
+/// to sit their full spacing apart: a caller grows a node to it.
+pub fn loop_face(n: usize) -> f64 {
+    if n == 0 {
+        return 0.0;
+    }
+    2.0 * (END_GAP / 2.0 + END_STEP * (n - 1) as f64 + 4.0)
+}
 
 /// The waypoint index of a self-loop's label in [`loop_routes`].
 pub(crate) const LOOP_LABEL_AT: usize = 4;
