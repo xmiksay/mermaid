@@ -1,0 +1,13 @@
+flowchart LR
+  start --> s1
+  subgraph tall[Tall stack]
+    direction TB
+    s1 --> s2 --> s3 --> s4 --> s5 --> s6
+  end
+  subgraph short[Short]
+    q1 --> q2
+  end
+  s6 --> q1
+  start --> q2
+  s3 --> fin
+  q2 --> fin

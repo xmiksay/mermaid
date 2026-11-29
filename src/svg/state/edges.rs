@@ -7,7 +7,7 @@ use crate::parse::{State, StateKind, StateTransition};
 use crate::sugiyama::NodeId;
 use crate::svg::builder::{curve_basis_path, SvgBuilder};
 use crate::svg::geometry::{clip_circle, clip_polyline, clip_rect, clip_rhombus};
-use crate::svg::graph_edges::{cut_at_box, nested_exit, side_exit};
+use crate::svg::graph_edges::{cut_at_box, frame_loop, nested_exit, side_exit};
 use crate::svg::theme::Theme;
 
 use super::composite::endpoint_clip;
@@ -103,6 +103,14 @@ fn inside_line(start: &mut StateEndClip, end: &mut StateEndClip) -> Vec<(f64, f6
         (c.center, c.size) = (at, (0.0, 0.0));
     };
     if start.center == end.center && start.size == end.size {
+        if start.kind.is_none() {
+            let pts = frame_loop(frame(start));
+            if let (Some(&a), Some(&b)) = (pts.first(), pts.last()) {
+                pin(start, a);
+                pin(end, b);
+            }
+            return pts;
+        }
         return vec![start.center, end.center];
     }
     let line = match (start.kind.is_none(), end.kind.is_none()) {

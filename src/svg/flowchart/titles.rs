@@ -15,12 +15,23 @@ use super::CHAR_W;
 /// upstream, unless an edge runs through there — then the free stretch of
 /// the title's band nearest the middle, so no edge crosses the title. A
 /// frame with no such stretch is left out: its edges go round its title.
+/// Edge labels the layout placed (`EdgePath::pin`, sized by `label`) block
+/// their stretch too.
 pub(super) fn title_xs(
     d: &FlowchartDiagram,
     boxes: &Boxes,
     paths: &[Option<EdgePath>],
+    label: impl Fn(usize) -> Option<Pt>,
 ) -> HashMap<String, f64> {
     let curves: Vec<Vec<Pt>> = paths.iter().flatten().map(EdgePath::drawn_points).collect();
+    let pins: Vec<[f64; 4]> = paths
+        .iter()
+        .enumerate()
+        .filter_map(|(k, p)| {
+            let (c, (w, h)) = (p.as_ref()?.pin?, label(k)?);
+            Some([c.0 - w / 2.0, c.1 - h / 2.0, c.0 + w / 2.0, c.1 + h / 2.0])
+        })
+        .collect();
     d.subgraphs
         .iter()
         .filter_map(|s| {
@@ -31,6 +42,11 @@ pub(super) fn title_xs(
             let blocked: Vec<(f64, f64)> = curves
                 .iter()
                 .flat_map(|c| c.windows(2).filter_map(|w| across(w[0], w[1], band)))
+                .chain(
+                    pins.iter()
+                        .filter(|b| b[1] < band.1 && b[3] > band.0)
+                        .map(|b| (b[0], b[2])),
+                )
                 .collect();
             let free = |x: f64| {
                 x - half >= x0
@@ -96,6 +112,19 @@ pub(super) fn title_boxes(
                 ((x0 + x1) / 2.0, (top + bottom) / 2.0),
                 (w, bottom - top),
             ))
+        })
+        .collect()
+}
+
+/// Room to leave on the left inside each listed subgraph's frame (by index)
+/// for its title to sit beside the edges entering its contents.
+pub(super) fn title_room(d: &FlowchartDiagram, stuck: &[usize]) -> HashMap<usize, f64> {
+    stuck
+        .iter()
+        .filter_map(|&i| {
+            let s = d.subgraphs.get(i)?;
+            let label = if s.label.is_empty() { &s.id } else { &s.label };
+            Some((i, text_width(label, CHAR_W, 13.0) + 2.0 * TITLE_MARGIN))
         })
         .collect()
 }

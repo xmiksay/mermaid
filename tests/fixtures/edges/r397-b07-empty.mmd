@@ -1,0 +1,17 @@
+flowchart TD
+  subgraph E1[Empty one]
+  end
+  subgraph S1[Single]
+    only[Only node]
+  end
+  subgraph E2[Empty linked]
+  end
+  A --> E1
+  E2 --> only
+  only --> B
+  A --> E2
+  subgraph N[Nest of empty]
+    subgraph E3[Inner empty]
+    end
+  end
+  B --> N

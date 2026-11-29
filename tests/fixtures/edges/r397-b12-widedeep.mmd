@@ -1,0 +1,23 @@
+flowchart TD
+  subgraph W1[W1]
+    subgraph W2[W2]
+      subgraph W3[W3]
+        w3a --> w3b
+      end
+      w2a --> w3a
+    end
+    w1a --> w2a
+  end
+  subgraph V1[V1]
+    subgraph V2[V2]
+      v2a --> v2b
+    end
+    v1a --> v2a
+  end
+  w3b --> v2a
+  v2b --> w1a
+  x1 --> w3b
+  x2 --> v2b
+  x3 --> w2a
+  w3a --> x4
+  v1a --> x4

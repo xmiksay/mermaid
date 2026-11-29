@@ -1,0 +1,13 @@
+flowchart TD
+  A[Alpha] -->|create| S
+  B[Beta] -->|update record| S
+  C[Gamma] -->|delete| S
+  D[Delta] -->|sync with remote| S
+  E[Epsilon] -->|audit| S
+  subgraph S[Storage service]
+    db[(Database)]
+    cache[Cache]
+    db --> cache
+  end
+  S -->|replicate| F[Replica]
+  S -->|backup nightly| G[Backup]

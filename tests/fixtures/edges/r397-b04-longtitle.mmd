@@ -1,0 +1,12 @@
+flowchart TD
+  X --> a
+  subgraph g1[This is a very very long subgraph title that exceeds content]
+    a
+  end
+  a --> Y
+  subgraph g2[Another extraordinarily long caption for tiny content]
+    b --> c
+  end
+  X --> b
+  c --> Y
+  X --> g1

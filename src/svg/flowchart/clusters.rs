@@ -11,7 +11,6 @@ use crate::svg::graph_edges::cut_at_box;
 use super::edges::EndClip;
 use super::nodes::collect_node_ids;
 use super::route::Pt;
-use super::titles::TITLE_MARGIN;
 use super::{CHAR_W, SUBGRAPH_PAD};
 use crate::svg::metrics::text_width;
 
@@ -118,14 +117,8 @@ impl<'d> Subgraphs<'d> {
             .enumerate()
             .map(|(i, s)| {
                 let label = if s.label.is_empty() { &s.id } else { &s.label };
-                // The title (13px) fits across the frame — in a vertical
-                // flow beside an edge entering the frame's middle, too.
-                let tw = text_width(label, CHAR_W, 13.0);
-                let title = if horizontal(dir) {
-                    tw + 2.0 * SUBGRAPH_PAD
-                } else {
-                    (tw + 2.0 * SUBGRAPH_PAD).max(2.0 * (tw + 2.0 * TITLE_MARGIN) + 8.0)
-                };
+                // The title (13px) fits across the frame.
+                let title = text_width(label, CHAR_W, 13.0) + 2.0 * SUBGRAPH_PAD;
                 Cluster {
                     parent: self.parent[i],
                     nodes: self.direct[i].clone(),

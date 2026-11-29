@@ -7,7 +7,7 @@ use crate::sugiyama::NodeId;
 
 use crate::svg::builder::{curve_basis_path, curve_linear_path, curve_step_path, fnum, SvgBuilder};
 use crate::svg::geometry::{clip_circle, clip_rect, clip_rhombus};
-use crate::svg::graph_edges::nested_exit;
+use crate::svg::graph_edges::{frame_loop, nested_exit};
 use crate::svg::theme::Theme;
 
 use super::route::{EdgePath, Pt, ALIGNED_EPS};
@@ -91,6 +91,12 @@ pub(super) fn resolve_edge_geometry(
             if start.shape.is_none() && end.shape.is_none() {
                 use super::clusters::clip_box;
                 let (a, b) = (clip_box(&start), clip_box(&end));
+                if a == b {
+                    let pts = frame_loop(a);
+                    if let (Some(&p), Some(&q)) = (pts.first(), pts.last()) {
+                        return Some((point(p), point(q), pts));
+                    }
+                }
                 if let Some((p, q)) = nested_exit(a, b) {
                     return Some((point(p), point(q), vec![p, q]));
                 }

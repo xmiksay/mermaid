@@ -1,0 +1,12 @@
+flowchart TD
+  start --> grp
+  subgraph grp[Group]
+    x --> y
+  end
+  y --> other
+  other[Other node] --> grp
+  subgraph sub2[Sub two]
+    other2 --> start2
+  end
+  grp --> sub2
+  x --> other2

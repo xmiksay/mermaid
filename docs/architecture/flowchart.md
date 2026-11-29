@@ -265,11 +265,21 @@ two already run through separate dummies.
   left, right or bottom sides (`graph_edges::nested_exit`).
 - **Titles clear of edges (#397)** (`src/svg/flowchart/titles.rs`): a
   frame's title sits centred on its top unless a routed edge runs through
-  its text band; then it moves to the free stretch nearest the middle
-  (`TITLE_MARGIN` from any edge). In a vertical flow a frame is at least
-  wide enough for its title beside an edge through its middle. A title
-  with no free stretch stays centred and the edges are routed again with
-  it as an obstacle (`paths::route_edges`), so they go round it.
+  its text band or a placed edge label; then it moves to the free stretch
+  nearest the middle (`TITLE_MARGIN` from any edge). A frame is only as
+  wide as its title needs (plus padding), its contents centred in it. In a
+  vertical flow, where a title then finds no free stretch, the diagram is
+  laid out again (`pass::Ctx::lay`) with that frame given the title's
+  width more room on its left (`titles::title_room`), so the title sits
+  beside the edges entering its contents; a title still without room
+  stays centred and the edges are routed round it (`paths::route_edges`),
+  after which the other titles are placed again.
+- **Frame ends spread (#397)**: ends cut at one frame's side that would
+  land within a head's width of each other — edges from different places
+  into one subgraph — spread along that side in the order their lines come
+  from (`paths::spread_frame_ends`). An edge from a subgraph to itself
+  loops out of its frame's right side and back (`graph_edges::frame_loop`;
+  state composites too).
 - The `[(text)]` database/cylinder shape (`cylinder` in
   `src/svg/flowchart/shapes.rs`, shared by the plain database shape and the
   lined-disk shape) is one continuous closed path — a native `<ellipse>` top

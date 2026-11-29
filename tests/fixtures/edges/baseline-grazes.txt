@@ -106,3 +106,15 @@ r397-06-localdir.mmd	-
 r397-07-cycle.mmd	-
 r397-08-idnode.mmd	-
 r397-11-zones-td.mmd	-
+r397-b00-pay.mmd	-
+r397-b01-deepsides.mmd	-
+r397-b02-manyin.mmd	-
+r397-b03-lrtall.mmd	-
+r397-b04-longtitle.mmd	-
+r397-b05-siblings.mmd	-
+r397-b07-empty.mmd	-
+r397-b08-idclash.mmd	-
+r397-b09-unicode.mmd	-
+r397-b10-lrnest.mmd	-
+r397-b12-widedeep.mmd	-
+r397-b13-simple-title.mmd	-
