@@ -457,7 +457,9 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     nesting graph; only graphs with clusters, so plain graphs lay out as
     before). A cluster spans its members' ranks; an edge dummy joins the
     clusters its edge passes through (dagre's parent-dummy chains:
-    `nest::dummy_cluster`); every rank of a cluster gets a left and right
+    `nest::dummy_cluster`) — a reversed (back) edge's dummies only join the
+    clusters holding both its ends, so the way back runs round a frame
+    instead of widening it; every rank of a cluster gets a left and right
     border dummy. An edge that only has to reach a cluster
     (`Graph::cluster_ends`, an edge to a subgraph id laid out to a member)
     gets no dummies inside it — the renderer cuts it at the frame. Its
