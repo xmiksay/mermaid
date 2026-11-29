@@ -118,3 +118,12 @@ r397-b09-unicode.mmd	-
 r397-b10-lrnest.mmd	-
 r397-b12-widedeep.mmd	-
 r397-b13-simple-title.mmd	-
+r397-c01-topmany.mmd	-
+r397-c02-bt.mmd	-
+r397-c03-lr.mmd	-
+r397-c04-rl.mmd	-
+r397-c05-nested.mmd	-
+r397-c06-loops.mmd	-
+r397-c07-ends.mmd	-
+r397-c11-bigtitle-many.mmd	-
+r397-c12-crowd.mmd	5:5@1.92

@@ -269,17 +269,25 @@ two already run through separate dummies.
   nearest the middle (`TITLE_MARGIN` from any edge). A frame is only as
   wide as its title needs (plus padding), its contents centred in it. In a
   vertical flow, where a title then finds no free stretch, the diagram is
-  laid out again (`pass::Ctx::lay`) with that frame given the title's
-  width more room on its left (`titles::title_room`), so the title sits
-  beside the edges entering its contents; a title still without room
-  stays centred and the edges are routed round it (`paths::route_edges`),
-  after which the other titles are placed again.
+  laid out again (`pass::Ctx::lay`) with that frame given just the room
+  its title lacks between a side and the nearest edge crossing its band
+  (`titles::title_room`; measured from where the side would hug the
+  contents, the side needing less; inner frames first, room an inner frame
+  got counting toward its ancestors'), the frame leaning away from the
+  room so its contents are not centred back under the title; a third pass
+  adds what still lacks, measured from the frames as laid out. A title
+  still without room stays centred and the edges are routed round it
+  (`paths::route_edges`), after which the other titles are placed again.
 - **Frame ends spread (#397)**: ends cut at one frame's side that would
   land within a head's width of each other — edges from different places
   into one subgraph — spread along that side in the order their lines come
-  from (`paths::spread_frame_ends`). An edge from a subgraph to itself
-  loops out of its frame's right side and back (`graph_edges::frame_loop`;
-  state composites too).
+  from, closer together on a side too short for them, and off the stretch
+  a frame's own loops use (`paths::spread_frame_ends`). An edge from a
+  subgraph to itself loops out of its frame's right side (below it in a
+  sideways flow) and back: several nest, each further out, a label clear
+  of the loop inside it (`graph_edges::{frame_loops, frame_loop}`), and the
+  layout keeps their room past the frame (`Cluster::margin`); state
+  composites alike.
 - The `[(text)]` database/cylinder shape (`cylinder` in
   `src/svg/flowchart/shapes.rs`, shared by the plain database shape and the
   lined-disk shape) is one continuous closed path — a native `<ellipse>` top

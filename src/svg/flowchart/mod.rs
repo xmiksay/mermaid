@@ -104,12 +104,26 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         })
         .collect();
 
+    // A subgraph's loops to itself get room past its frame.
+    let (loops, loop_room) = subs.loops(
+        |k| {
+            let e = d.edges.get(k)?;
+            Some(label_size(e.label.as_ref()?, theme.font_size))
+        },
+        across,
+    );
+    let mut clusters = subs.clusters();
+    for (&i, &r) in &loop_room {
+        if let Some(c) = clusters.get_mut(i) {
+            c.margin = r;
+        }
+    }
     let g = Graph {
         nodes,
         edges: set.edges.clone(),
         node_size: node_size_su,
         edge_label: set.labels.clone(),
-        clusters: subs.clusters(),
+        clusters,
         cluster_ends: subs.cluster_ends(&set.index),
     };
     let ctx = pass::Ctx {
@@ -121,13 +135,38 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         node_sizes: &node_sizes,
         title_h,
         font_size: theme.font_size,
+        loops: &loops,
     };
     let mut lay = ctx.lay(&HashMap::new());
     // A title no place along its frame keeps clear of edges: in a vertical
     // flow, lay out again with room for it beside the frame's contents
     // (#397); edges go round what still has none.
-    if !across && !lay.stuck.is_empty() {
-        let room = titles::title_room(d, &lay.stuck);
+    // The first measure is from where the frame's side would hug its
+    // contents; a second, should the first fall short, from the side as
+    // the room left it.
+    let mut room: HashMap<usize, (bool, f64)> = HashMap::new();
+    for again in [false, true] {
+        if across || lay.stuck.is_empty() {
+            break;
+        }
+        let label = |k: usize| {
+            let e = d.edges.get(k)?;
+            Some(label_size(e.label.as_ref()?, theme.font_size))
+        };
+        let sides = |i: usize| {
+            if again {
+                let b = lay.boxes.get(&d.subgraphs.get(i)?.id)?;
+                Some((b.0, b.2))
+            } else {
+                let (c0, c1) = subs.content_x(i, &lay.pos, &node_sizes, &lay.boxes)?;
+                Some((c0 - SUBGRAPH_PAD, c1 + SUBGRAPH_PAD))
+            }
+        };
+        let more = titles::title_room(d, &lay.first, label, &lay.boxes, &lay.stuck, sides);
+        for (i, (left, r)) in more {
+            let e = room.entry(i).or_insert((left, 0.0));
+            e.1 += r;
+        }
         lay = ctx.lay(&room);
     }
     let pass::Lay {

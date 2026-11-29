@@ -1,0 +1,13 @@
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Working
+  state Working {
+    [*] --> Fetch
+    Fetch --> Parse
+    Parse --> Store
+    Store --> Fetch : more
+    Parse --> Fetch : retry
+    Store --> [*]
+  }
+  Working --> Idle : done
+  Working --> Working : tick

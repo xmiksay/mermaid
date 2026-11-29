@@ -30,7 +30,12 @@ pub(crate) fn sep(w: &Work, a: usize, b: usize, gap: f64) -> f64 {
         (_, Some((c, Side::Right))) => w.clusters[c].pad[3],
         _ => gap,
     };
-    half(w, a) + between + half(w, b)
+    // A frame's loops to itself run out past its right side.
+    let beyond = match w.border[a] {
+        Some((c, Side::Right)) => w.clusters[c].margin,
+        _ => 0.0,
+    };
+    half(w, a) + between + beyond + half(w, b)
 }
 
 /// Each cluster's placed sides `(left, right)`.
@@ -196,16 +201,25 @@ impl Fences {
         hi
     }
 
-    /// Pad every frame narrower than its least width (its title) by half
-    /// the difference on either side, so the legal pass that follows
-    /// centres its contents in it rather than growing it one way.
+    /// Pad every frame narrower than its least width (its title) by the
+    /// difference — half on either side, so the legal pass that follows
+    /// centres its contents, or all on the side it leans to. Idempotent:
+    /// the padding is set from the padding as given (`Frame::pad0`).
     pub(crate) fn pad_short(&self, w: &mut Work, x: &[f64]) {
         for c in 0..w.clusters.len() {
-            let (l, r) = (self.left_of(w, x, c), self.right_of(w, x, c));
-            let short = w.clusters[c].min.0 - (r - l);
-            if short.is_finite() && short > 0.0 && w.clusters[c].range.is_some() {
-                w.clusters[c].pad[2] += short / 2.0;
-                w.clusters[c].pad[3] += short / 2.0;
+            let f = &w.clusters[c];
+            let base = (f.pad0[2], f.pad0[3]);
+            let hug = self.right_of(w, x, c) - self.left_of(w, x, c);
+            let inner = hug - (f.pad[2] + f.pad[3]) + base.0 + base.1;
+            let short = (f.min.0 - inner).max(0.0);
+            let (l, r) = match f.lean {
+                Some(true) => (0.0, short),
+                Some(false) => (short, 0.0),
+                None => (short / 2.0, short / 2.0),
+            };
+            if short.is_finite() && f.range.is_some() {
+                let f = &mut w.clusters[c];
+                (f.pad[2], f.pad[3]) = (base.0 + l, base.1 + r);
             }
         }
     }

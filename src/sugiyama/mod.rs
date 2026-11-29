@@ -51,6 +51,13 @@ pub struct Cluster {
     pub mirror: bool,
     /// The least frame size `(w, h)` in layout space: room for its title.
     pub min: (f64, f64),
+    /// Where a frame narrower than its least width grows: to the right
+    /// (`Some(true)`), the left (`Some(false)`), else both ways alike, its
+    /// contents centred.
+    pub lean: Option<bool>,
+    /// Room kept clear past the frame's right side in layout space: for
+    /// loops from the frame back to itself.
+    pub margin: f64,
 }
 
 /// Where a labelled edge's label sits: waypoint `at` of its polyline.

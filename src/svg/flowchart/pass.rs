@@ -23,6 +23,8 @@ pub(super) struct Ctx<'a> {
     pub(super) node_sizes: &'a [(f64, f64)],
     pub(super) title_h: f64,
     pub(super) font_size: f64,
+    /// Each loop from a subgraph to itself: its `(far, near)`.
+    pub(super) loops: &'a HashMap<usize, (f64, f64)>,
 }
 
 /// Where a pass put everything, in screen space.
@@ -33,18 +35,24 @@ pub(super) struct Lay {
     pub(super) title_x: HashMap<String, f64>,
     /// Subgraphs whose title found no place clear of the edges.
     pub(super) stuck: Vec<usize>,
+    /// The paths before any were routed round a stuck title: where the
+    /// edges cross the titles' bands on their own.
+    pub(super) first: Vec<Option<EdgePath>>,
 }
 
 impl Ctx<'_> {
     /// Lay out and route, each subgraph in `room` (by index) given that
-    /// much more room on its left inside its frame.
-    pub(super) fn lay(&self, room: &HashMap<usize, f64>) -> Lay {
+    /// much more room inside its frame on its left (`true`) or right.
+    pub(super) fn lay(&self, room: &HashMap<usize, (bool, f64)>) -> Lay {
         let d = self.d;
         let dir = d.direction;
         let mut g = self.g.clone();
-        for (&i, &r) in room {
+        for (&i, &(left, r)) in room {
             if let Some(c) = g.clusters.get_mut(i) {
-                c.pad[2] += r;
+                c.pad[if left { 2 } else { 3 }] += r;
+                // Widening to the title grows away from the room, not
+                // round the contents again.
+                c.lean = Some(left);
             }
         }
         let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
@@ -90,6 +98,8 @@ impl Ctx<'_> {
             boxes: &boxes,
             edge_pts: &edge_pts,
             slides: &slides,
+            loops: self.loops,
+            across,
         };
         let mut paths = route_edges(d, &geo, &routes, self.font_size, &[]);
         // Titles move clear of the edges; where one cannot, the edges go
@@ -107,6 +117,7 @@ impl Ctx<'_> {
             .map(|(i, _)| i)
             .collect();
         let round = titles::title_boxes(d, &boxes, |id| !title_x.contains_key(id));
+        let first = paths.clone();
         if !round.is_empty() {
             paths = route_edges(d, &geo, &routes, self.font_size, &round);
             // The reroute moved edges: place the other titles again.
@@ -120,6 +131,7 @@ impl Ctx<'_> {
             paths,
             title_x,
             stuck,
+            first,
         }
     }
 }

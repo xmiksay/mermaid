@@ -3,11 +3,14 @@
 
 use std::collections::HashMap;
 
+use crate::parse::StateDiagram;
 use crate::parse::{State, StateKind, StateTransition};
 use crate::sugiyama::NodeId;
 use crate::svg::builder::{curve_basis_path, SvgBuilder};
 use crate::svg::geometry::{clip_circle, clip_polyline, clip_rect, clip_rhombus};
-use crate::svg::graph_edges::{cut_at_box, frame_loop, nested_exit, side_exit};
+use crate::svg::graph_edges::{
+    cut_at_box, frame_loop, frame_loops, label_size, nested_exit, side_exit,
+};
 use crate::svg::theme::Theme;
 
 use super::composite::endpoint_clip;
@@ -104,7 +107,7 @@ fn inside_line(start: &mut StateEndClip, end: &mut StateEndClip) -> Vec<(f64, f6
     };
     if start.center == end.center && start.size == end.size {
         if start.kind.is_none() {
-            let pts = frame_loop(frame(start));
+            let pts = frame_loop(frame(start), (32.0, 12.0), false);
             if let (Some(&a), Some(&b)) = (pts.first(), pts.last()) {
                 pin(start, a);
                 pin(end, b);
@@ -164,4 +167,44 @@ fn clip_to_state(
         StateKind::Choice => clip_rhombus(from, center, (CHOICE_W, CHOICE_H)),
         _ => clip_rect(from, center, size),
     }
+}
+
+/// Every loop from a composite back to itself: per transition, its `(far,
+/// near)` (`graph_edges::frame_loops`), and per composite the room past
+/// its frame they need.
+pub(super) fn composite_loops(
+    d: &StateDiagram,
+    font_size: f64,
+    across: bool,
+) -> (HashMap<usize, (f64, f64)>, HashMap<usize, f64>) {
+    let (mut each, mut room) = (HashMap::new(), HashMap::new());
+    for (c, comp) in d.composites.iter().enumerate() {
+        let own: Vec<usize> = (0..d.transitions.len())
+            .filter(|&k| d.transitions[k].from == comp.id && d.transitions[k].to == comp.id)
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        let labels: Vec<Option<(f64, f64)>> = own
+            .iter()
+            .map(|&k| Some(label_size(d.transitions[k].label.as_ref()?, font_size)))
+            .collect();
+        let (specs, r) = frame_loops(&labels, across);
+        each.extend(own.into_iter().zip(specs));
+        room.insert(c, r);
+    }
+    (each, room)
+}
+
+/// `clusters` with each composite's loop room past its frame.
+pub(super) fn with_loop_room(
+    mut clusters: Vec<crate::sugiyama::Cluster>,
+    room: &HashMap<usize, f64>,
+) -> Vec<crate::sugiyama::Cluster> {
+    for (&c, &r) in room {
+        if let Some(cl) = clusters.get_mut(c) {
+            cl.margin = r;
+        }
+    }
+    clusters
 }

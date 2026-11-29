@@ -1,0 +1,12 @@
+flowchart TD
+  subgraph g1[Customer facing payment gateway and fraud checks]
+    x1 --> x2
+  end
+  subgraph g2[Settlement]
+    y1
+  end
+  s1 --> x1
+  s2 --> x1
+  s3 --> x2
+  x2 --> y1
+  s1 --> y1

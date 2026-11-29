@@ -6,26 +6,26 @@
 
 use std::collections::HashMap;
 
-use mermaid_svg::ast::{FlowchartDiagram, StateDiagram};
+use mermaid_svg::ast::FlowchartDiagram;
 use mermaid_svg::{parse, render, Diagram};
 
 use crate::edge_ends::graph_sources;
 use crate::svg_read::{attr, body, drawn, labels, tags, Pt};
-use crate::svg_shapes::{frames, shape_boxes};
+use crate::svg_shapes::frames;
 
-type Rect = (f64, f64, f64, f64);
+pub(crate) type Rect = (f64, f64, f64, f64);
 
-fn overlap(a: Rect, b: Rect) -> f64 {
+pub(crate) fn overlap(a: Rect, b: Rect) -> f64 {
     (a.2.min(b.2) - a.0.max(b.0)).min(a.3.min(b.3) - a.1.max(b.1))
 }
 
-fn contains(outer: Rect, inner: Rect) -> bool {
+pub(crate) fn contains(outer: Rect, inner: Rect) -> bool {
     outer.0 <= inner.0 && inner.2 <= outer.2 && outer.1 <= inner.1 && inner.3 <= outer.3
 }
 
 /// Each `<text>` tag carrying `marker`, with its text, as a box: a title's
 /// glyphs, about 0.6 em each, from the cap height down to the baseline.
-fn texts(svg: &str, marker: &str) -> Vec<(Rect, String)> {
+pub(crate) fn texts(svg: &str, marker: &str) -> Vec<(Rect, String)> {
     let b = body(svg);
     b.match_indices("<text ")
         .filter_map(|(i, _)| {
@@ -59,7 +59,7 @@ pub(crate) fn titles(svg: &str) -> Vec<(Rect, String)> {
 }
 
 /// Composite frames (unfilled, `rx="5"`).
-fn state_frames(svg: &str) -> Vec<Rect> {
+pub(crate) fn state_frames(svg: &str) -> Vec<Rect> {
     tags(body(svg), "<rect ")
         .filter(|t| t.contains("fill=\"none\"") && t.contains("rx=\"5\""))
         .filter_map(|t| {
@@ -180,117 +180,7 @@ pub(crate) fn labels_in_foreign_frames(src: &str) -> Vec<String> {
     out
 }
 
-/// Per composite (in order), the ids it holds, nested ones included.
-fn state_members(d: &StateDiagram) -> Vec<Vec<&str>> {
-    let index: HashMap<&str, usize> = d
-        .composites
-        .iter()
-        .enumerate()
-        .map(|(i, c)| (c.id.as_str(), i))
-        .collect();
-    (0..d.composites.len())
-        .map(|k| {
-            let mut out = Vec::new();
-            let mut stack = vec![k];
-            while let Some(c) = stack.pop() {
-                for id in d.composites[c].regions.iter().flatten() {
-                    out.push(id.as_str());
-                    if let Some(&i) = index.get(id.as_str()) {
-                        if i != c && !stack.contains(&i) {
-                            stack.push(i);
-                        }
-                    }
-                }
-            }
-            out
-        })
-        .collect()
-}
-
-/// For a state diagram: states drawn on a composite frame they do not
-/// belong to (by their name), shapes straddling a frame, shapes
-/// overlapping (one inside another aside: an end state's two circles),
-/// labels on shapes or straddling frames, and labels on region dividers.
-pub(crate) fn state_faults(src: &str) -> Vec<String> {
-    let Ok(Diagram::State(d)) = parse(src) else {
-        return Vec::new();
-    };
-    let svg = render(src).expect("renders");
-    let fs = state_frames(&svg);
-    let comps: Vec<usize> = (0..d.composites.len()).collect();
-    let ms = state_members(&d);
-    let mut out = Vec::new();
-    let names = texts(&svg, "fill=");
-    for s in d.states.iter().filter(|s| !s.label.is_empty()) {
-        let Some((b, _)) = names.iter().find(|(_, t)| *t == s.label) else {
-            continue;
-        };
-        let c = ((b.0 + b.2) / 2.0, b.3 - 4.0);
-        for (&k, f) in comps.iter().zip(&fs) {
-            let inside = f.0 < c.0 && c.0 < f.2 && f.1 < c.1 && c.1 < f.3;
-            let own = d.composites[k].id == s.id;
-            if !own && inside != ms[k].contains(&s.id.as_str()) {
-                out.push(format!("{} vs frame {}", s.id, d.composites[k].id));
-            }
-        }
-    }
-    let shapes: Vec<Rect> = shape_boxes(&svg)
-        .into_iter()
-        .filter(|b| {
-            !fs.iter()
-                .any(|f| (b.1 - f.1).abs() < 0.5 && (b.0 - f.0).abs() < 0.5)
-        })
-        .collect();
-    for (i, &a) in shapes.iter().enumerate() {
-        for f in &fs {
-            if overlap(a, *f) > 0.0 && !contains(*f, a) {
-                out.push(format!("shape {a:?} on frame {f:?}"));
-            }
-        }
-        for &b in &shapes[i + 1..] {
-            if overlap(a, b) > 0.0 && !contains(a, b) && !contains(b, a) {
-                out.push(format!("shapes {a:?}/{b:?}"));
-            }
-        }
-    }
-    let dividers: Vec<Rect> = tags(body(&svg), "<line ")
-        .filter(|t| t.contains("stroke-dasharray"))
-        .filter_map(|t| {
-            let (x1, y1, x2, y2) = (
-                attr(t, "x1")?,
-                attr(t, "y1")?,
-                attr(t, "x2")?,
-                attr(t, "y2")?,
-            );
-            Some((
-                x1.min(x2) - 0.5,
-                y1.min(y2) - 0.5,
-                x1.max(x2) + 0.5,
-                y1.max(y2) + 0.5,
-            ))
-        })
-        .collect();
-    for (b, text) in labels(&svg) {
-        for &s in &shapes {
-            if overlap(b, s) > 0.0 {
-                out.push(format!("label {text} on a state"));
-            }
-        }
-        for f in &fs {
-            if overlap(b, *f) > 0.0 && !contains(*f, b) {
-                out.push(format!("label {text} on a frame"));
-            }
-        }
-        for &l in &dividers {
-            if overlap(b, l) > 0.0 {
-                out.push(format!("label {text} on a region divider"));
-            }
-        }
-    }
-    out
-}
-
-fn gate(kinds: &[&str], what: &str, check: impl Fn(&str) -> Vec<String>) {
+pub(crate) fn gate(kinds: &[&str], what: &str, check: impl Fn(&str) -> Vec<String>) {
     let bad: Vec<String> = graph_sources(kinds)
         .into_iter()
         .filter_map(|(name, src)| {
@@ -324,11 +214,6 @@ fn labels_stay_out_of_strangers_frames() {
     );
 }
 
-#[test]
-fn state_frames_hold_their_states_and_nothing_overlaps() {
-    gate(&["state"], "state frames", state_faults);
-}
-
 /// Every drawn edge has a path a reader can see: at least a few pixels
 /// long (a composite's loop to itself once collapsed to a point).
 #[test]
@@ -348,6 +233,66 @@ fn every_edge_is_drawn_with_some_length() {
             .map(|(i, _)| format!("edge {i}"))
             .collect()
     });
+}
+
+/// Whether a curve, once 12px clear of the box `b` it starts on, comes
+/// back within 3px of it (past the first 30px of its run).
+fn returns(curve: &[Pt], b: Rect) -> bool {
+    let dist = |p: &Pt| {
+        let dx = (b.0 - p.0).max(p.0 - b.2).max(0.0);
+        let dy = (b.1 - p.1).max(p.1 - b.3).max(0.0);
+        dx.hypot(dy)
+    };
+    let pts = walk(curve);
+    let Some(away) = pts.iter().position(|p| dist(p) > 12.0) else {
+        return false;
+    };
+    pts[away..].iter().any(|p| dist(p) < 3.0)
+}
+
+/// `edge back along its end`: no edge leaves its node and then runs back
+/// along it (a detached kink, #397). Loops to one node, and edges between
+/// two nodes that touch, are left out.
+pub(crate) fn doubled_ends(svg: &str) -> Vec<String> {
+    let ns = crate::svg_read::nodes(svg);
+    drawn(svg)
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| {
+            let ends = [
+                crate::svg_read::node_at(&ns, d.raw[0]),
+                crate::svg_read::node_at(&ns, d.raw[d.raw.len() - 1]),
+            ];
+            if ends[0].is_some() && ends[0] == ends[1] {
+                return None;
+            }
+            let back: Vec<Pt> = d.curve.iter().rev().copied().collect();
+            let bad = [(ends[0], &d.curve), (ends[1], &back)]
+                .into_iter()
+                .any(|(n, c)| n.and_then(|n| ns.get(n)).is_some_and(|n| returns(c, n.b)));
+            bad.then(|| format!("edge {i} back along its end"))
+        })
+        .collect()
+}
+
+#[test]
+fn no_edge_doubles_back_along_its_end() {
+    gate(&["flowchart", "state"], "edges doubling back", |src| {
+        doubled_ends(&render(src).expect("renders"))
+    });
+}
+
+/// The kink review 3 found on c11 is what the gate reports.
+#[test]
+fn doubling_gate_reports_a_kink_along_the_start() {
+    let svg = |d: &str| {
+        format!(
+            "<svg viewBox=\"0 0 400 300\"><defs></defs><path d=\"{d}\" fill=\"none\" stroke-width=\"1.5\"/><rect x=\"164\" y=\"24\" width=\"60\" height=\"44\" fill=\"#ECECFF\" stroke=\"#9370DB\" stroke-width=\"1.5\" rx=\"4\"/><text>s1</text></svg>"
+        )
+    };
+    let kink = "M194 68 L170 68.5 C146 69 99 70 146 70.5 L200 70.5 L240 200";
+    assert_eq!(doubled_ends(&svg(kink)).len(), 1);
+    assert!(doubled_ends(&svg("M194 68 L194 120 C194 150 240 160 240 200")).is_empty());
 }
 
 /// The title gate sees a line through a title and not one beside it.

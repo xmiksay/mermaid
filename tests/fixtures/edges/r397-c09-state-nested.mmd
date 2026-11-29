@@ -1,0 +1,17 @@
+stateDiagram-v2
+  [*] --> Active
+  state Active {
+    [*] --> A1
+    A1 --> A2
+    A2 --> A3
+    A3 --> A1 : loop
+    state A2 {
+      [*] --> X
+      X --> Y
+      Y --> X : back
+      Y --> [*]
+    }
+  }
+  Active --> Done
+  Active --> Active : self
+  Done --> Active : restart

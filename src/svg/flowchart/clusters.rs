@@ -135,9 +135,60 @@ impl<'d> Subgraphs<'d> {
                     } else {
                         (title, 0.0)
                     },
+                    lean: None,
+                    margin: 0.0,
                 }
             })
             .collect()
+    }
+
+    /// Every loop from a subgraph back to itself: per edge, its `(far,
+    /// near)` (`graph_edges::frame_loops`), and per subgraph the room past
+    /// its frame they need. `label` is an edge's label size.
+    pub(super) fn loops(
+        &self,
+        label: impl Fn(usize) -> Option<Pt>,
+        across: bool,
+    ) -> (HashMap<usize, (f64, f64)>, HashMap<usize, f64>) {
+        let (mut each, mut room) = (HashMap::new(), HashMap::new());
+        for (i, s) in self.d.subgraphs.iter().enumerate() {
+            let own: Vec<usize> = (0..self.d.edges.len())
+                .filter(|&k| self.d.edges[k].from == s.id && self.d.edges[k].to == s.id)
+                .collect();
+            if own.is_empty() {
+                continue;
+            }
+            let labels: Vec<Option<Pt>> = own.iter().map(|&k| label(k)).collect();
+            let (specs, r) = crate::svg::graph_edges::frame_loops(&labels, across);
+            each.extend(own.into_iter().zip(specs));
+            room.insert(i, r);
+        }
+        (each, room)
+    }
+
+    /// The horizontal extent of what subgraph `i` holds: its nodes and the
+    /// frames of the subgraphs inside it.
+    pub(super) fn content_x(
+        &self,
+        i: usize,
+        pos: &HashMap<NodeId, Pt>,
+        sizes: &[(f64, f64)],
+        boxes: &Boxes,
+    ) -> Option<(f64, f64)> {
+        let nodes = self.members.get(i)?.iter().filter_map(|&u| {
+            let (x, _) = *pos.get(&u)?;
+            let (w, _) = *sizes.get(u as usize)?;
+            Some((x - w / 2.0, x + w / 2.0))
+        });
+        let frames = (0..self.d.subgraphs.len())
+            .filter(|&k| k != i && self.within(k, i))
+            .filter_map(|k| boxes.get(&self.d.subgraphs[k].id).map(|b| (b.0, b.2)));
+        let (lo, hi) = nodes
+            .chain(frames)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |a, b| {
+                (a.0.min(b.0), a.1.max(b.1))
+            });
+        lo.is_finite().then_some((lo, hi))
     }
 
     /// Whether `inner` is `outer` or nested in it.
@@ -322,36 +373,4 @@ pub(super) fn clip_box(f: &EndClip) -> [f64; 4] {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_route_is_cut_where_it_enters_the_frame() {
-        let f = EndClip {
-            center: (50.0, 50.0),
-            size: (40.0, 40.0),
-            shape: None,
-        };
-        let pts = [(50.0, -40.0), (50.0, 0.0), (50.0, 50.0)];
-        let (r, end) = cut(&pts, &f, true).expect("crosses");
-        assert_eq!(r, vec![(50.0, -40.0), (50.0, 0.0), (50.0, 30.0)]);
-        assert_eq!(end.center, (50.0, 30.0));
-        let back: Vec<Pt> = pts.iter().rev().copied().collect();
-        let (r, _) = cut(&back, &f, false).expect("crosses");
-        assert_eq!(r.first(), Some(&(50.0, 30.0)));
-        assert!(cut(&[(50.0, 40.0), (50.0, 50.0)], &f, true).is_none());
-    }
-
-    #[test]
-    fn a_member_leaves_its_frame_by_the_nearest_side_below_the_title() {
-        let f = EndClip {
-            center: (50.0, 50.0),
-            size: (100.0, 100.0),
-            shape: None,
-        };
-        assert_eq!(side_exit(&f, (50.0, 5.0)), Some((0.0, 5.0)));
-        assert_eq!(side_exit(&f, (90.0, 50.0)), Some((100.0, 50.0)));
-        assert_eq!(side_exit(&f, (50.0, 95.0)), Some((50.0, 100.0)));
-        assert_eq!(side_exit(&f, (150.0, 50.0)), None);
-    }
-}
+mod tests;
