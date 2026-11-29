@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::parse::{EdgeLine, FlowDirection, FlowchartDiagram};
-use crate::sugiyama::{layout_with, loop_face, Graph, LayoutConfig, NodeId, RouteKey};
+use crate::sugiyama::{loop_face, Graph, NodeId};
 
 use super::builder::SvgBuilder;
 use super::graph_edges::{label_size, EdgeSet};
@@ -16,6 +16,7 @@ mod detour;
 mod directions;
 mod edges;
 mod nodes;
+mod pass;
 mod paths;
 mod round;
 mod route;
@@ -23,11 +24,9 @@ mod shapes;
 mod slots;
 mod titles;
 
-use clusters::{frame_boxes, Subgraphs};
+use clusters::Subgraphs;
 use edges::*;
 use nodes::*;
-use paths::{route_edges, Geo};
-use route::Pt;
 
 pub(super) const CHAR_W: f64 = 7.5;
 pub(super) const LINE_H: f64 = 20.0;
@@ -113,65 +112,31 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         clusters: subs.clusters(),
         cluster_ends: subs.cluster_ends(&set.index),
     };
-    let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
-
-    let raw_h = layout.height;
-    let transform = move |(sx, sy): (f64, f64)| -> (f64, f64) {
-        let (tx, ty) = match dir {
-            FlowDirection::TopDown => (sx, sy),
-            FlowDirection::BottomTop => (sx, raw_h - sy),
-            FlowDirection::LeftRight => (sy, sx),
-            FlowDirection::RightLeft => (raw_h - sy, sx),
-        };
-        (tx + CANVAS_PAD, ty + CANVAS_PAD + title_h)
-    };
-
-    // Screen-space node positions, edge polylines and subgraph frames: the
-    // layout keeps every frame clear of its non-members (#397).
-    let mut pos: HashMap<NodeId, (f64, f64)> = (0..d.nodes.len() as NodeId)
-        .map(|u| {
-            (
-                u,
-                transform(layout.node_pos.get(&u).copied().unwrap_or_default()),
-            )
-        })
-        .collect();
-    let edge_pts = set.routes(&layout, transform);
-    let mut boxes = frame_boxes(d, &layout, transform);
-    // Each edge's route, and where the layout put its label on it.
-    let routes: Vec<Option<(RouteKey, Option<Pt>)>> = (0..d.edges.len())
-        .map(|k| {
-            let key = set.key(&layout, k)?;
-            let at = edge_pts.get(&key).and_then(|r| set.label_at(&layout, k, r));
-            Some((key, at))
-        })
-        .collect();
-
-    // Canvas sizing is a measure-then-shift pass: a subgraph's local
-    // `direction` can transpose its members to sit left of/above everything
-    // else, and a routed edge's label can land to the right of every node, so
-    // the true extent isn't known until nodes, subgraph frames (with their own
-    // `SUBGRAPH_PAD`) and edge labels have all been resolved. Gather every
-    // extent first, then shift the whole drawing so its minimum lands exactly
-    // at `CANVAS_PAD` before the canvas is created — this is what keeps
-    // negative-coordinate content (issue: subgraph/label clipping) from ever
-    // reaching the SVG.
-    let geo = Geo {
+    let ctx = pass::Ctx {
+        d,
+        g: &g,
+        set: &set,
+        subs: &subs,
         id_to_u32: &id_to_u32,
         node_sizes: &node_sizes,
-        pos: &pos,
-        boxes: &boxes,
-        edge_pts: &edge_pts,
-        slides: &subs.slides(&node_sizes, across),
+        title_h,
+        font_size: theme.font_size,
     };
-    let mut paths = route_edges(d, &geo, &routes, theme.font_size, &[]);
-    // Titles move clear of the edges; where one cannot, the edges go
-    // round it (#397).
-    let mut title_x = titles::title_xs(d, &boxes, &paths);
-    let stuck = titles::title_boxes(d, &boxes, |id| !title_x.contains_key(id));
-    if !stuck.is_empty() {
-        paths = route_edges(d, &geo, &routes, theme.font_size, &stuck);
+    let mut lay = ctx.lay(&HashMap::new());
+    // A title no place along its frame keeps clear of edges: in a vertical
+    // flow, lay out again with room for it beside the frame's contents
+    // (#397); edges go round what still has none.
+    if !across && !lay.stuck.is_empty() {
+        let room = titles::title_room(d, &lay.stuck);
+        lay = ctx.lay(&room);
     }
+    let pass::Lay {
+        mut pos,
+        mut boxes,
+        mut paths,
+        mut title_x,
+        ..
+    } = lay;
     let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
     for (fedge, path) in d.edges.iter().zip(&paths) {

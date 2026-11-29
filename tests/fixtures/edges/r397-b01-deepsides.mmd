@@ -1,0 +1,19 @@
+flowchart TD
+  L1[Left feed] --> core
+  R1[Right feed] --> core
+  T1[Top] --> mid1
+  core --> B1[Bottom sink]
+  core --> R2[Right sink]
+  subgraph outer[Outer shell]
+    o1 --> o2
+    subgraph middle[Middle shell]
+      mid1 --> mid2
+      subgraph inner[Inner shell]
+        core((Core)) --> c2[Core 2]
+      end
+      mid2 --> core
+    end
+    o2 --> mid1
+  end
+  L2[Left side] --> c2
+  c2 --> R3[Out right]

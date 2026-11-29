@@ -44,8 +44,9 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   in an `LR`/`RL` diagram) — moved within that gap off any transition label
   lying across it (`composite::clear_dividers`). A transition the layout does
   not see leaves the composite holding its state by the nearest side below
-  the title band, and a composite's to one holding it crosses the gap
-  between their frames (`edges::inside_line`).
+  the title band, a composite's to one holding it crosses the gap
+  between their frames, and a composite's to itself loops out of its
+  frame's right side and back (`edges::inside_line`).
 - State aliasing `state "description" as X` binds `X`'s display label to the
   quoted text (`parse_quoted_as` in `parse_state_decl`), so the id stays clean
   and a later transition referencing `X` reuses the same state — no phantom box

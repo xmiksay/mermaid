@@ -136,6 +136,73 @@ pub(crate) fn overlaps(src: &str) -> Vec<String> {
     out
 }
 
+/// Most room a frame keeps round what it holds, and the slack allowed.
+const PAD_MOST: f64 = 32.0;
+const SLACK: f64 = 8.0;
+
+/// `frame too wide` for a frame wider than its contents (member nodes,
+/// labels and frames inside it) plus padding, its title beside them and
+/// some slack; and `frame off centre` for one only its title widens whose
+/// contents are not centred in it.
+pub(crate) fn frame_widths(src: &str) -> Vec<String> {
+    let svg = render(src).expect("renders");
+    let d = flowchart(src);
+    let ns = flow_nodes(&svg);
+    let ms = members(&d);
+    let held: Vec<usize> = (0..ms.len()).filter(|&s| !ms[s].is_empty()).collect();
+    let fs = frames(&svg);
+    let ts = crate::frames_more::titles(&svg);
+    let ls = labels(&svg);
+    let mut out = Vec::new();
+    for (&s, f) in held.iter().zip(&fs) {
+        let id = &d.subgraphs[s].id;
+        let within = |b: Rect| f.b.0 <= b.0 && b.2 <= f.b.2 && f.b.1 <= b.1 && b.3 <= f.b.3;
+        let inner = ms[s]
+            .iter()
+            .filter_map(|&i| ns.get(i).map(|n| n.b))
+            .chain(ls.iter().map(|l| l.0).filter(|&b| within(b)))
+            .chain(fs.iter().map(|g| g.b).filter(|&b| b != f.b && within(b)));
+        let c = inner.fold((f64::INFINITY, f64::NEG_INFINITY), |a, b| {
+            (a.0.min(b.0), a.1.max(b.2))
+        });
+        if !c.0.is_finite() {
+            continue;
+        }
+        let Some(t) = ts.iter().map(|t| t.0).find(|t| {
+            t.1 >= f.b.1 && t.3 <= f.b.1 + 30.0 && t.0 >= f.b.0 - 1.0 && t.2 <= f.b.2 + 1.0
+        }) else {
+            continue;
+        };
+        let (fw, cw, tw) = (f.b.2 - f.b.0, c.1 - c.0, t.2 - t.0);
+        if fw > cw + 2.0 * PAD_MOST + tw + 2.0 * SLACK {
+            out.push(format!(
+                "{id} too wide: {fw:.0} for {cw:.0} and a {tw:.0} title"
+            ));
+        }
+        // Only its title widens it: the contents sit in the middle.
+        let titled = fw <= tw + 2.0 * PAD_MOST + SLACK;
+        if titled && fw > cw + 2.0 * PAD_MOST + SLACK {
+            let (l, r) = (c.0 - f.b.0, f.b.2 - c.1);
+            if (l - r).abs() > SLACK {
+                out.push(format!("{id} off centre: {l:.0} left, {r:.0} right"));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn frames_are_as_wide_as_their_contents_or_title() {
+    let bad: Vec<String> = graph_sources(&["flowchart"])
+        .into_iter()
+        .filter_map(|(name, src)| {
+            let f = frame_widths(&src);
+            (!f.is_empty()).then(|| format!("{name}: {}", f.join(", ")))
+        })
+        .collect();
+    assert!(bad.is_empty(), "frame widths:\n{}", bad.join("\n"));
+}
+
 #[test]
 fn subgraph_frames_hold_their_nodes_and_no_other() {
     let bad: Vec<String> = graph_sources(&["flowchart"])

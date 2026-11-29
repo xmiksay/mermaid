@@ -1,0 +1,22 @@
+stateDiagram-v2
+  [*] --> Active
+  state Active {
+    [*] --> Idle
+    Idle --> Idle : tick
+    Idle --> check
+    state check <<choice>>
+    check --> Running : ok
+    check --> Failed : err
+    Running --> Running : poll
+    Running --> [*]
+    state Running {
+      [*] --> Fetch
+      Fetch --> Parse
+      Parse --> Fetch : more
+    }
+  }
+  Failed --> Outside : escalate
+  Parse --> Done : finished
+  Active --> Done
+  Done --> Active : restart
+  Outside --> [*]

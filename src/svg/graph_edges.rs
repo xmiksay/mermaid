@@ -184,3 +184,16 @@ pub(super) fn nested_exit(inner: [f64; 4], outer: [f64; 4]) -> Option<(Pt, Pt)> 
     .min_by(|a, b| a.0.total_cmp(&b.0))
     .map(|(_, q)| q)
 }
+
+/// A loop from a frame (`[x0, y0, x1, y1]`) back to itself (#397): out of
+/// its right side above the middle, round and back in below it.
+pub(super) fn frame_loop(b: [f64; 4]) -> Vec<Pt> {
+    let (x, cy) = (b[2], (b[1] + b[3]) / 2.0);
+    let (near, far) = (12.0_f64.min((b[3] - b[1]) / 4.0), 40.0);
+    vec![
+        (x, cy - near),
+        (x + far, cy - near - 12.0),
+        (x + far, cy + near + 12.0),
+        (x, cy + near),
+    ]
+}

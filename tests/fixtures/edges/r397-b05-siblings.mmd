@@ -1,0 +1,15 @@
+flowchart LR
+  subgraph one[One]
+    a1 --> a2
+  end
+  subgraph two[Two]
+    b1 --> b2
+  end
+  subgraph three[Three]
+    c1
+  end
+  one --> two
+  two --> three
+  three --> one
+  one -->|direct| three
+  a2 --> c1

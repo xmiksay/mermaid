@@ -175,7 +175,10 @@ no edge through a frame's title text, no two frames overlapping unless
 one holds the other, no edge label inside a frame neither of its ends
 belongs to, and for state composites: states inside exactly their
 frames, no shapes or labels overlapping and no label on a region divider
-(the `r397-*` fixtures are a reviewer's adversarial cases);
+and every edge drawn with some length (the `r397-*` fixtures are
+reviewers' adversarial cases); `frames.rs` also keeps frames as wide as
+their contents, padding and title need, contents centred where the title
+alone widens a frame;
 `nest_perf.rs` keeps eight-deep nesting fast; no detour leaves an
 edge within 3px of a node it does not end on (`baseline-grazes.txt`: the
 grazes there were without detours, written with detours off, each as
@@ -484,7 +487,9 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     frame's own bound is cached until something beside it moves and a
     moved node shifts its frame's side incrementally, so the cost stays
     linear in the nesting depth); a final
-    longest-path pass over the layers' separation constraints — after
+    longest-path pass over the layers' separation constraints (a frame
+    narrower than its least width first gets half the difference as extra
+    padding either side, so its contents end up centred) — after
     closing any gap wider than two node gaps between neighbours of one
     cluster in a layer, so far-off neighbours cannot stretch a frame round
     empty space — (borders as

@@ -1,0 +1,22 @@
+stateDiagram-v2
+  [*] --> Off
+  Off --> On : power
+  state On {
+    [*] --> Low
+    Low --> High : up
+    High --> Low : down
+    High --> High : stay
+    state fork_s <<fork>>
+    Low --> fork_s
+    fork_s --> A
+    fork_s --> B
+    state join_s <<join>>
+    A --> join_s
+    B --> join_s
+    join_s --> Low
+  }
+  High --> Off : overheat
+  A --> Off : fault
+  On --> Off : power
+  B --> Error
+  Error --> [*]

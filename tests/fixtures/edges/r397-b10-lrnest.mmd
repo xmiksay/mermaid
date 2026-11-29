@@ -1,0 +1,16 @@
+flowchart LR
+  in1 --> p1
+  in2 --> p3
+  in3 --> q2
+  subgraph P[Pipeline]
+    direction LR
+    p1 --> p2 --> p3
+    subgraph Q[Quality gate]
+      direction TB
+      q1 --> q2 --> q3
+    end
+    p2 --> q1
+  end
+  q3 --> out1
+  p3 --> out2
+  out1 --> in1

@@ -48,7 +48,7 @@ pub(super) fn route_edges(
             Some((at, label_size(e.label.as_ref()?, font_size)))
         })
         .collect();
-    let ins = d
+    let mut ins: Vec<Option<EdgeIn>> = d
         .edges
         .iter()
         .enumerate()
@@ -140,6 +140,7 @@ pub(super) fn route_edges(
                 o.then(x.total_cmp(y))
             })
     });
+    spread_frame_ends(&mut ins, geo.boxes);
     route_all(ins, &obstacles, &frames)
 }
 
@@ -175,6 +176,110 @@ fn slide_cut_ends(
             pts.last_mut()
         } {
             *e = q;
+        }
+    }
+}
+
+/// How far apart ends meeting one frame's side sit: a head and a margin.
+const FRAME_END_GAP: f64 = 20.0;
+
+/// Spread ends cut at one frame's side that would land on each other —
+/// edges from different places into one subgraph — along that side, in
+/// the order their lines come from, kept 8px inside its corners (#397).
+fn spread_frame_ends(ins: &mut [Option<EdgeIn>], boxes: &HashMap<String, (f64, f64, f64, f64)>) {
+    // (frame, side: 0 top, 1 bottom, 2 left, 3 right) -> (edge, which end).
+    let mut sides: HashMap<(&str, u8), Vec<(usize, usize)>> = HashMap::new();
+    for (i, e) in ins.iter().enumerate() {
+        let Some(e) = e else { continue };
+        for which in 0..2 {
+            let (clip, id) = if which == 0 {
+                (&e.geom.0, e.edge.from.as_str())
+            } else {
+                (&e.geom.1, e.edge.to.as_str())
+            };
+            let Some(&(x0, y0, x1, y1)) = boxes.get(id) else {
+                continue;
+            };
+            if clip.shape.is_some() || clip.size != (0.0, 0.0) {
+                continue;
+            }
+            let p = clip.center;
+            let side = [
+                (p.1 - y0).abs(),
+                (p.1 - y1).abs(),
+                (p.0 - x0).abs(),
+                (p.0 - x1).abs(),
+            ]
+            .iter()
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(b.1))
+            .map_or(0, |(k, _)| k as u8);
+            sides.entry((id, side)).or_default().push((i, which));
+        }
+    }
+    let mut moves: Vec<(usize, usize, Pt)> = Vec::new();
+    for ((id, side), ends) in &sides {
+        let Some(&(x0, y0, x1, y1)) = boxes.get(*id) else {
+            continue;
+        };
+        let along = usize::from(*side >= 2);
+        let at = |i: usize, which: usize| -> Option<(Pt, Pt)> {
+            let e = ins.get(i)?.as_ref()?;
+            let pts = &e.geom.2;
+            let (p, from) = if which == 0 {
+                (*pts.first()?, *pts.get(1)?)
+            } else {
+                (*pts.last()?, *pts.get(pts.len().checked_sub(2)?)?)
+            };
+            Some((p, from))
+        };
+        let coord = |p: Pt| if along == 0 { p.0 } else { p.1 };
+        let mut placed: Vec<(f64, f64, usize, usize, Pt)> = ends
+            .iter()
+            .filter_map(|&(i, w)| at(i, w).map(|(p, from)| (coord(p), coord(from), i, w, p)))
+            .collect();
+        if placed.len() < 2 {
+            continue;
+        }
+        placed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+        let crowded = placed
+            .windows(2)
+            .any(|w| (w[0].0 - w[1].0).abs() < FRAME_END_GAP);
+        if !crowded {
+            continue;
+        }
+        let (lo, hi) = if along == 0 {
+            (x0 + 8.0, x1 - 8.0)
+        } else {
+            (y0 + 8.0, y1 - 8.0)
+        };
+        let n = placed.len() as f64;
+        let mean = placed.iter().map(|p| p.0).sum::<f64>() / n;
+        let span = FRAME_END_GAP * (n - 1.0);
+        let start = (mean - span / 2.0).max(lo).min((hi - span).max(lo));
+        for (k, &(_, _, i, w, p)) in placed.iter().enumerate() {
+            let c = (start + FRAME_END_GAP * k as f64).min(hi.max(lo));
+            let q = if along == 0 { (c, p.1) } else { (p.0, c) };
+            moves.push((i, w, q));
+        }
+    }
+    for (i, which, q) in moves {
+        let Some(Some(e)) = ins.get_mut(i) else {
+            continue;
+        };
+        let clip = if which == 0 {
+            &mut e.geom.0
+        } else {
+            &mut e.geom.1
+        };
+        clip.center = q;
+        let pts = &mut e.geom.2;
+        if let Some(p) = if which == 0 {
+            pts.first_mut()
+        } else {
+            pts.last_mut()
+        } {
+            *p = q;
         }
     }
 }

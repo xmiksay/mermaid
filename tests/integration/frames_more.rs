@@ -37,7 +37,12 @@ fn texts(svg: &str, marker: &str) -> Vec<(Rect, String)> {
             let text = &b[close + 1..close + 1 + b[close + 1..].find("</text>")?];
             let size = attr(tag, "font-size").unwrap_or(14.0);
             let (x, y) = (attr(tag, "x")?, attr(tag, "y")?);
-            let w = text.chars().count() as f64 * size * 0.55;
+            // Wide (CJK) glyphs take two units, as the renderer counts them.
+            let units: f64 = text
+                .chars()
+                .map(|c| if c as u32 >= 0x2E80 { 2.0 } else { 1.0 })
+                .sum();
+            let w = units * size * 0.55;
             Some((
                 (x - w / 2.0, y - size * 0.75, x + w / 2.0, y),
                 text.to_string(),
@@ -47,7 +52,7 @@ fn texts(svg: &str, marker: &str) -> Vec<(Rect, String)> {
 }
 
 /// Subgraph and composite titles.
-fn titles(svg: &str) -> Vec<(Rect, String)> {
+pub(crate) fn titles(svg: &str) -> Vec<(Rect, String)> {
     let mut out = texts(svg, "font-size=\"13\"");
     out.extend(texts(svg, "font-weight=\"bold\""));
     out
@@ -322,6 +327,27 @@ fn labels_stay_out_of_strangers_frames() {
 #[test]
 fn state_frames_hold_their_states_and_nothing_overlaps() {
     gate(&["state"], "state frames", state_faults);
+}
+
+/// Every drawn edge has a path a reader can see: at least a few pixels
+/// long (a composite's loop to itself once collapsed to a point).
+#[test]
+fn every_edge_is_drawn_with_some_length() {
+    gate(&["flowchart", "state"], "edges drawn as a point", |src| {
+        let svg = render(src).expect("renders");
+        drawn(&svg)
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| {
+                d.curve
+                    .windows(2)
+                    .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+                    .sum::<f64>()
+                    < 4.0
+            })
+            .map(|(i, _)| format!("edge {i}"))
+            .collect()
+    });
 }
 
 /// The title gate sees a line through a title and not one beside it.
