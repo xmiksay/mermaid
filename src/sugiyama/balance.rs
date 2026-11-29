@@ -25,19 +25,30 @@ pub(crate) fn balance(w: &mut Work, fixed: &[usize]) {
         }
     }
     let chains: Vec<Vec<usize>> = (0..n).map(|v| chain(w, w.cluster_of[v])).collect();
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); w.clusters.len()];
+    for (v, ch) in chains.iter().enumerate() {
+        for &c in ch {
+            members[c].push(v);
+        }
+    }
+    let mut g = Group {
+        mark: vec![0; n],
+        stamp: 0,
+        nodes: Vec::new(),
+    };
     for _ in 0..PASSES {
         let mut moved = false;
         for v in 0..n {
             for dir in [1i64, -1] {
-                let group = tight(w, v, dir);
-                if group.iter().any(|&u| is_fixed[u]) {
+                g.tight(w, v, dir);
+                if g.nodes.iter().any(|&u| is_fixed[u]) {
                     continue;
                 }
-                if dir < 0 && group.iter().any(|&u| w.rank[u] == 0) {
+                if dir < 0 && g.nodes.iter().any(|&u| w.rank[u] == 0) {
                     continue;
                 }
-                if gain(w, &group, dir, &chains) > 0 {
-                    for &u in &group {
+                if g.gain(w, dir, &chains, &members) > 0 {
+                    for &u in &g.nodes {
                         w.rank[u] = w.rank[u].saturating_add_signed(dir as isize);
                     }
                     moved = true;
@@ -55,70 +66,83 @@ pub(crate) fn balance(w: &mut Work, fixed: &[usize]) {
     }
 }
 
-/// `v` and every node a one-rank edge ties to it in direction `dir`
-/// (later for `1`): what has to move with it.
-fn tight(w: &Work, v: usize, dir: i64) -> Vec<usize> {
-    let mut seen = vec![false; w.node_count()];
-    let mut out = vec![v];
-    seen[v] = true;
-    let mut head = 0;
-    while let Some(&u) = out.get(head) {
-        head += 1;
-        let next: Vec<usize> = if dir > 0 {
-            w.out_e[u].iter().map(|&e| w.edges[e].dst).collect()
-        } else {
-            w.in_e[u].iter().map(|&e| w.edges[e].src).collect()
-        };
-        for x in next {
-            if !seen[x] && w.rank[x].abs_diff(w.rank[u]) == 1 {
-                seen[x] = true;
-                out.push(x);
-            }
-        }
-    }
-    out
+/// The group a move takes along, marked by `stamp` in `mark` so it is
+/// collected and tested without clearing per node.
+struct Group {
+    mark: Vec<u32>,
+    stamp: u32,
+    nodes: Vec<usize>,
 }
 
-/// How much shifting `group` by `dir` ranks lowers the total edge length
-/// plus weighted frame spans.
-fn gain(w: &Work, group: &[usize], dir: i64, chains: &[Vec<usize>]) -> i64 {
-    let mut inside = vec![false; w.node_count()];
-    for &u in group {
-        inside[u] = true;
+impl Group {
+    fn inside(&self, v: usize) -> bool {
+        self.mark[v] == self.stamp
     }
-    let mut g = 0i64;
-    for &u in group {
-        for &e in &w.out_e[u] {
-            if !inside[w.edges[e].dst] {
-                g += dir;
+
+    /// `v` and every node a one-rank edge ties to it in direction `dir`
+    /// (later for `1`): what has to move with it.
+    fn tight(&mut self, w: &Work, v: usize, dir: i64) {
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.mark.fill(0);
+            self.stamp = 1;
+        }
+        self.nodes.clear();
+        self.nodes.push(v);
+        self.mark[v] = self.stamp;
+        let mut head = 0;
+        while let Some(&u) = self.nodes.get(head) {
+            head += 1;
+            let edges = if dir > 0 { &w.out_e[u] } else { &w.in_e[u] };
+            for &e in edges {
+                let x = if dir > 0 {
+                    w.edges[e].dst
+                } else {
+                    w.edges[e].src
+                };
+                if !self.inside(x) && w.rank[x].abs_diff(w.rank[u]) == 1 {
+                    self.mark[x] = self.stamp;
+                    self.nodes.push(x);
+                }
             }
         }
-        for &e in &w.in_e[u] {
-            if !inside[w.edges[e].src] {
-                g -= dir;
+    }
+
+    /// How much shifting the group by `dir` ranks lowers the total edge
+    /// length plus weighted frame spans.
+    fn gain(&self, w: &Work, dir: i64, chains: &[Vec<usize>], members: &[Vec<usize>]) -> i64 {
+        let mut g = 0i64;
+        for &u in &self.nodes {
+            for &e in &w.out_e[u] {
+                if !self.inside(w.edges[e].dst) {
+                    g += dir;
+                }
+            }
+            for &e in &w.in_e[u] {
+                if !self.inside(w.edges[e].src) {
+                    g -= dir;
+                }
             }
         }
-    }
-    let mut touched: Vec<usize> = group
-        .iter()
-        .flat_map(|&u| chains[u].iter().copied())
-        .collect();
-    touched.sort_unstable();
-    touched.dedup();
-    for c in touched {
-        let (mut before, mut after) = ((i64::MAX, i64::MIN), (i64::MAX, i64::MIN));
-        for (u, ch) in chains.iter().enumerate() {
-            if !ch.contains(&c) {
-                continue;
+        let mut touched: Vec<usize> = self
+            .nodes
+            .iter()
+            .flat_map(|&u| chains[u].iter().copied())
+            .collect();
+        touched.sort_unstable();
+        touched.dedup();
+        for c in touched {
+            let (mut before, mut after) = ((i64::MAX, i64::MIN), (i64::MAX, i64::MIN));
+            for &u in &members[c] {
+                let r = w.rank[u] as i64;
+                let s = if self.inside(u) { r + dir } else { r };
+                before = (before.0.min(r), before.1.max(r));
+                after = (after.0.min(s), after.1.max(s));
             }
-            let r = w.rank[u] as i64;
-            let s = if inside[u] { r + dir } else { r };
-            before = (before.0.min(r), before.1.max(r));
-            after = (after.0.min(s), after.1.max(s));
+            g += SPAN * ((before.1 - before.0) - (after.1 - after.0));
         }
-        g += SPAN * ((before.1 - before.0) - (after.1 - after.0));
+        g
     }
-    g
 }
 
 #[cfg(test)]

@@ -33,6 +33,14 @@ pub(crate) fn sep(w: &Work, a: usize, b: usize, gap: f64) -> f64 {
 pub(crate) struct Fences {
     pub x: Vec<(f64, f64)>,
     gap: f64,
+    /// Per cluster, cached: how far its left (`.0`) and right (`.1`) side
+    /// may go for what sits beside it, its parent's side aside. Cleared
+    /// when something beside it moves.
+    own: Vec<(Option<f64>, Option<f64>)>,
+    /// Per cluster, the clusters whose left side has its right side just
+    /// before it in some layer (`.0`), and whose right side has its left
+    /// side just after (`.1`): those it clears when its sides move.
+    next: Vec<(Vec<usize>, Vec<usize>)>,
 }
 
 impl Fences {
@@ -49,38 +57,94 @@ impl Fences {
         w.layers.get(w.rank[v])?.get(i).copied()
     }
 
-    /// How far left cluster `c`'s left side may go.
-    fn low(&self, w: &Work, x: &[f64], c: usize) -> f64 {
-        let mut lo = f64::NEG_INFINITY;
-        for &bl in &w.clusters[c].left {
-            if let Some(q) = Self::at(w, bl, -1) {
-                let base = match w.border[q] {
-                    Some((p, Side::Left)) => self.low(w, x, p),
-                    _ => self.val(w, x, q),
-                };
-                lo = lo.max(base + sep(w, q, bl, self.gap));
+    fn new(w: &Work, gap: f64) -> Self {
+        let n = w.clusters.len();
+        let mut next = vec![(Vec::new(), Vec::new()); n];
+        for (k, f) in w.clusters.iter().enumerate() {
+            for &bl in &f.left {
+                if let Some((d, Side::Right)) = Self::at(w, bl, -1).and_then(|q| w.border[q]) {
+                    next[d].0.push(k);
+                }
+            }
+            for &br in &f.right {
+                if let Some((d, Side::Left)) = Self::at(w, br, 1).and_then(|q| w.border[q]) {
+                    next[d].1.push(k);
+                }
             }
         }
+        for e in &mut next {
+            for l in [&mut e.0, &mut e.1] {
+                l.sort_unstable();
+                l.dedup();
+            }
+        }
+        Fences {
+            x: vec![(0.0, 0.0); n],
+            gap,
+            own: vec![(None, None); n],
+            next,
+        }
+    }
+
+    /// How far cluster `k`'s left side may go for what sits beside it
+    /// (not its parent's side), cached.
+    fn own_low(&mut self, w: &Work, x: &[f64], k: usize) -> f64 {
+        if let Some(lo) = self.own[k].0 {
+            return lo;
+        }
+        let mut lo = f64::NEG_INFINITY;
+        for &bl in &w.clusters[k].left {
+            if let Some(q) =
+                Self::at(w, bl, -1).filter(|&q| w.border[q].is_none_or(|b| b.1 == Side::Right))
+            {
+                lo = lo.max(self.val(w, x, q) + sep(w, q, bl, self.gap));
+            }
+        }
+        self.own[k].0 = Some(lo);
         lo
     }
 
-    /// How far right cluster `c`'s right side may go.
-    fn high(&self, w: &Work, x: &[f64], c: usize) -> f64 {
+    /// How far cluster `k`'s right side may go for what sits beside it.
+    fn own_high(&mut self, w: &Work, x: &[f64], k: usize) -> f64 {
+        if let Some(hi) = self.own[k].1 {
+            return hi;
+        }
         let mut hi = f64::INFINITY;
-        for &br in &w.clusters[c].right {
-            if let Some(n) = Self::at(w, br, 1) {
-                let base = match w.border[n] {
-                    Some((p, Side::Right)) => self.high(w, x, p),
-                    _ => self.val(w, x, n),
-                };
-                hi = hi.min(base - sep(w, br, n, self.gap));
+        for &br in &w.clusters[k].right {
+            if let Some(n) =
+                Self::at(w, br, 1).filter(|&n| w.border[n].is_none_or(|b| b.1 == Side::Left))
+            {
+                hi = hi.min(self.val(w, x, n) - sep(w, br, n, self.gap));
             }
         }
+        self.own[k].1 = Some(hi);
         hi
     }
 
+    /// How far left cluster `c`'s left side may go: past nothing beside it
+    /// on any of its ranks, nor within its padding of where its parent's
+    /// side may go (implied by nesting, so safe to require on every rank).
+    /// Each frame up the chain is visited once (its own bound is cached),
+    /// so deep nesting stays linear.
+    fn low(&mut self, w: &Work, x: &[f64], c: usize) -> f64 {
+        let own = self.own_low(w, x, c);
+        match w.clusters[c].parent {
+            Some(p) => own.max(self.low(w, x, p) + w.clusters[p].pad[2]),
+            None => own,
+        }
+    }
+
+    /// How far right cluster `c`'s right side may go (see [`Self::low`]).
+    fn high(&mut self, w: &Work, x: &[f64], c: usize) -> f64 {
+        let own = self.own_high(w, x, c);
+        match w.clusters[c].parent {
+            Some(p) => own.min(self.high(w, x, p) - w.clusters[p].pad[3]),
+            None => own,
+        }
+    }
+
     /// Where node `v` (position `i` of `layer`) may go.
-    pub(crate) fn bounds(&self, w: &Work, x: &[f64], layer: &[usize], i: usize) -> (f64, f64) {
+    pub(crate) fn bounds(&mut self, w: &Work, x: &[f64], layer: &[usize], i: usize) -> (f64, f64) {
         let v = layer[i];
         let lo =
             i.checked_sub(1)
@@ -100,22 +164,32 @@ impl Fences {
 
     /// Hug cluster `c`'s contents again.
     fn refresh(&mut self, w: &Work, x: &[f64], c: usize) {
-        let f = &w.clusters[c];
+        let (lo, hi) = (self.left_of(w, x, c), self.right_of(w, x, c));
+        if lo.is_finite() && hi.is_finite() {
+            self.x[c] = (lo, hi);
+        }
+    }
+
+    /// Where cluster `c`'s left side hugs its contents.
+    fn left_of(&self, w: &Work, x: &[f64], c: usize) -> f64 {
         let mut lo = f64::INFINITY;
-        for &bl in &f.left {
+        for &bl in &w.clusters[c].left {
             if let Some(r) = Self::at(w, bl, 1).filter(|&r| w.border[r] != Some((c, Side::Right))) {
                 lo = lo.min(self.val(w, x, r) - sep(w, bl, r, self.gap));
             }
         }
+        lo
+    }
+
+    /// Where cluster `c`'s right side hugs its contents.
+    fn right_of(&self, w: &Work, x: &[f64], c: usize) -> f64 {
         let mut hi = f64::NEG_INFINITY;
-        for &br in &f.right {
+        for &br in &w.clusters[c].right {
             if let Some(q) = Self::at(w, br, -1).filter(|&q| w.border[q] != Some((c, Side::Left))) {
                 hi = hi.max(self.val(w, x, q) + sep(w, q, br, self.gap));
             }
         }
-        if lo.is_finite() && hi.is_finite() {
-            self.x[c] = (lo, hi);
-        }
+        hi
     }
 
     /// Grow cluster `c` to its least width about its contents, within the
@@ -131,10 +205,73 @@ impl Fences {
         self.x[c] = (left, r.max(left + min));
     }
 
-    /// Node `v` moved: its frames follow.
-    pub(crate) fn moved(&mut self, w: &Work, x: &[f64], v: usize) {
-        for c in chain(w, w.cluster_of[v]) {
-            self.refresh(w, x, c);
+    /// Node `v` moved from `old`: its frames follow. Only a node at the
+    /// end of its cluster's run in its layer can move a side; a side moves
+    /// out at once, and is measured again only when the node that set it
+    /// moved in. A side that did not move cannot move the parent's.
+    pub(crate) fn moved(&mut self, w: &Work, x: &[f64], v: usize, old: f64) {
+        // What sits just beside a frame bounds how far its side may go.
+        if let Some((k, Side::Left)) = Self::at(w, v, 1).and_then(|n| w.border[n]) {
+            self.own[k].0 = None;
+        }
+        if let Some((k, Side::Right)) = Self::at(w, v, -1).and_then(|q| w.border[q]) {
+            self.own[k].1 = None;
+        }
+        let Some(c) = w.cluster_of[v] else {
+            return;
+        };
+        let mut left = Self::at(w, v, -1)
+            .filter(|&u| w.border[u] == Some((c, Side::Left)))
+            .map(|u| {
+                let d = sep(w, u, v, self.gap);
+                (old - d, x[v] - d)
+            });
+        let mut right = Self::at(w, v, 1)
+            .filter(|&u| w.border[u] == Some((c, Side::Right)))
+            .map(|u| {
+                let d = sep(w, v, u, self.gap);
+                (old + d, x[v] + d)
+            });
+        let mut at = Some(c);
+        while let Some(k) = at {
+            if left.is_none() && right.is_none() {
+                break;
+            }
+            let before = self.x[k];
+            if let Some((was, now)) = left {
+                let lo = before.0;
+                if now < lo {
+                    self.x[k].0 = now;
+                } else if now > was && (was - lo).abs() < 1e-9 {
+                    self.x[k].0 = self.left_of(w, x, k);
+                }
+            }
+            if let Some((was, now)) = right {
+                let hi = before.1;
+                if now > hi {
+                    self.x[k].1 = now;
+                } else if now < was && (was - hi).abs() < 1e-9 {
+                    self.x[k].1 = self.right_of(w, x, k);
+                }
+            }
+            let after = self.x[k];
+            let parent = w.clusters[k].parent;
+            let pad = parent.map_or([0.0; 4], |p| w.clusters[p].pad);
+            left = (after.0 != before.0).then(|| {
+                for i in 0..self.next[k].0.len() {
+                    let j = self.next[k].0[i];
+                    self.own[j].0 = None;
+                }
+                (before.0 - pad[2], after.0 - pad[2])
+            });
+            right = (after.1 != before.1).then(|| {
+                for i in 0..self.next[k].1.len() {
+                    let j = self.next[k].1[i];
+                    self.own[j].1 = None;
+                }
+                (before.1 + pad[3], after.1 + pad[3])
+            });
+            at = parent;
         }
     }
 
@@ -194,10 +331,7 @@ impl Fences {
                 x[v] = lower[v];
             }
         }
-        let mut f = Fences {
-            x: vec![(0.0, 0.0); w.clusters.len()],
-            gap,
-        };
+        let mut f = Fences::new(w, gap);
         let mut order: Vec<usize> = (0..w.clusters.len()).collect();
         order.sort_by_key(|&c| std::cmp::Reverse(chain(w, Some(c)).len()));
         for c in order {
@@ -209,67 +343,4 @@ impl Fences {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::work::Work;
-    use super::super::{cycle, layer, order, Cluster, Graph, NodeId};
-    use super::*;
-
-    /// 1 → 2 → 3 with 2 in a cluster, and 4 → 5 beside it.
-    fn work() -> Work {
-        let nodes: Vec<NodeId> = (1..=5).collect();
-        let g = Graph {
-            node_size: nodes.iter().map(|&n| (n, (20.0, 10.0))).collect(),
-            nodes,
-            edges: vec![(1, 2), (2, 3), (4, 5)],
-            clusters: vec![Cluster {
-                nodes: vec![2],
-                pad: [10.0, 10.0, 5.0, 5.0],
-                ..Cluster::default()
-            }],
-            ..Graph::default()
-        };
-        let mut w = Work::from_input(&g).unwrap();
-        super::super::nest::sanitize(&mut w);
-        cycle::remove(&mut w);
-        layer::assign_pinned(&mut w, &[], &[], false);
-        order::minimize_crossings(&mut w, 24, false);
-        w
-    }
-
-    #[test]
-    fn legal_layout_keeps_frames_padded_and_clear() {
-        let w = work();
-        let mut x = vec![0.0; w.node_count()];
-        let f = Fences::legalize(&w, &mut x, 40.0).expect("consistent orders");
-        let two = w.real_idx[&2];
-        let (lb, rb) = f.x[0];
-        assert!((x[two] - 10.0 - 5.0 - lb).abs() < 1e-9, "left side hugs 2");
-        assert!((rb - x[two] - 10.0 - 5.0).abs() < 1e-9, "right side hugs 2");
-        for id in [1, 3, 4, 5] {
-            let v = w.real_idx[&id];
-            if w.rank[v] == w.rank[two] {
-                let (l, r) = (x[v] - 10.0, x[v] + 10.0);
-                assert!(r + 40.0 <= lb + 1e-9 || l >= rb + 40.0 - 1e-9, "{id} clear");
-            }
-        }
-    }
-
-    #[test]
-    fn a_node_moves_its_frame_only_as_far_as_its_neighbours_allow() {
-        let w = work();
-        let mut x = vec![0.0; w.node_count()];
-        let f = Fences::legalize(&w, &mut x, 40.0).expect("consistent orders");
-        let two = w.real_idx[&2];
-        let layer = &w.layers[w.rank[two]];
-        let (lo, hi) = f.bounds(&w, &x, layer, w.pos[two]);
-        assert!(lo <= x[two] && x[two] <= hi);
-        let left = layer[..w.pos[two]]
-            .iter()
-            .filter(|&&v| w.border[v].is_none())
-            .map(|&v| x[v] + 10.0)
-            .fold(f64::NEG_INFINITY, f64::max);
-        if left.is_finite() {
-            assert!(lo - 10.0 - 5.0 >= left + 40.0 - 1e-9);
-        }
-    }
-}
+mod tests;

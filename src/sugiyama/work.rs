@@ -60,6 +60,8 @@ pub(crate) struct Work {
     pub border: Vec<Option<(usize, Side)>>,
     /// Per original edge: the clusters it ends at, `[from, to]`.
     pub cut: Vec<[Option<usize>; 2]>,
+    /// Per node, its clusters innermost first; set once ordering starts.
+    pub chains: Vec<Vec<usize>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +191,7 @@ impl Work {
                     ends.map(|c| c.filter(|&c| c < g.clusters.len()))
                 })
                 .collect(),
+            chains: Vec::new(),
         })
     }
 

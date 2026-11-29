@@ -27,12 +27,8 @@ pub(crate) fn arrange(
     key: &dyn Fn(usize) -> Key,
     global: Option<&[f64]>,
 ) -> Vec<usize> {
-    let chains: HashMap<usize, Vec<usize>> = layer
-        .iter()
-        .map(|&v| (v, chain(w, w.cluster_of[v])))
-        .collect();
     let mut out = Vec::with_capacity(layer.len());
-    sort_in(w, None, layer.to_vec(), &chains, key, global, &mut out);
+    sort_in(w, None, layer.to_vec(), key, global, &mut out);
     out
 }
 
@@ -40,7 +36,6 @@ fn sort_in(
     w: &Work,
     parent: Option<usize>,
     items: Vec<usize>,
-    chains: &HashMap<usize, Vec<usize>>,
     key: &dyn Fn(usize) -> Key,
     global: Option<&[f64]>,
     out: &mut Vec<usize>,
@@ -52,7 +47,7 @@ fn sort_in(
         if side(v, Side::Left) || side(v, Side::Right) {
             continue;
         }
-        let ch = chains.get(&v).map_or(&[][..], |c| c.as_slice());
+        let ch = w.chains.get(v).map_or(&[][..], |c| c.as_slice());
         let below = match parent {
             None => ch.last().copied(),
             Some(p) => match ch.iter().position(|&c| c == p) {
@@ -125,7 +120,7 @@ fn sort_in(
         let (e, vs) = std::mem::replace(&mut groups[g], (Entity::Node(0), Vec::new()));
         match e {
             Entity::Node(v) => out.push(v),
-            Entity::Cluster(c) => sort_in(w, Some(c), vs, chains, key, global, out),
+            Entity::Cluster(c) => sort_in(w, Some(c), vs, key, global, out),
         }
     }
     out.extend(items.iter().copied().filter(|&v| side(v, Side::Right)));
@@ -134,6 +129,11 @@ fn sort_in(
 /// Give sibling clusters one order on every layer: by their members' mean
 /// relative position over all layers, everything else keeping its place.
 pub(crate) fn align(w: &mut Work) {
+    if w.chains.len() != w.node_count() {
+        w.chains = (0..w.node_count())
+            .map(|v| chain(w, w.cluster_of[v]))
+            .collect();
+    }
     let n = w.clusters.len();
     let (mut sum, mut cnt) = (vec![0.0; n], vec![0usize; n]);
     for layer in &w.layers {
@@ -142,7 +142,7 @@ pub(crate) fn align(w: &mut Work) {
             if w.border[v].is_some() {
                 continue;
             }
-            for c in chain(w, w.cluster_of[v]) {
+            for &c in &w.chains[v] {
                 sum[c] += w.pos[v] as f64 / span;
                 cnt[c] += 1;
             }

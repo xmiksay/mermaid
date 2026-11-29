@@ -1,0 +1,62 @@
+use super::super::work::Work;
+use super::super::{cycle, layer, order, Cluster, Graph, NodeId};
+use super::*;
+
+/// 1 → 2 → 3 with 2 in a cluster, and 4 → 5 beside it.
+fn work() -> Work {
+    let nodes: Vec<NodeId> = (1..=5).collect();
+    let g = Graph {
+        node_size: nodes.iter().map(|&n| (n, (20.0, 10.0))).collect(),
+        nodes,
+        edges: vec![(1, 2), (2, 3), (4, 5)],
+        clusters: vec![Cluster {
+            nodes: vec![2],
+            pad: [10.0, 10.0, 5.0, 5.0],
+            ..Cluster::default()
+        }],
+        ..Graph::default()
+    };
+    let mut w = Work::from_input(&g).unwrap();
+    super::super::nest::sanitize(&mut w);
+    cycle::remove(&mut w);
+    layer::assign_pinned(&mut w, &[], &[], false);
+    order::minimize_crossings(&mut w, 24, false);
+    w
+}
+
+#[test]
+fn legal_layout_keeps_frames_padded_and_clear() {
+    let w = work();
+    let mut x = vec![0.0; w.node_count()];
+    let f = Fences::legalize(&w, &mut x, 40.0).expect("consistent orders");
+    let two = w.real_idx[&2];
+    let (lb, rb) = f.x[0];
+    assert!((x[two] - 10.0 - 5.0 - lb).abs() < 1e-9, "left side hugs 2");
+    assert!((rb - x[two] - 10.0 - 5.0).abs() < 1e-9, "right side hugs 2");
+    for id in [1, 3, 4, 5] {
+        let v = w.real_idx[&id];
+        if w.rank[v] == w.rank[two] {
+            let (l, r) = (x[v] - 10.0, x[v] + 10.0);
+            assert!(r + 40.0 <= lb + 1e-9 || l >= rb + 40.0 - 1e-9, "{id} clear");
+        }
+    }
+}
+
+#[test]
+fn a_node_moves_its_frame_only_as_far_as_its_neighbours_allow() {
+    let w = work();
+    let mut x = vec![0.0; w.node_count()];
+    let mut f = Fences::legalize(&w, &mut x, 40.0).expect("consistent orders");
+    let two = w.real_idx[&2];
+    let layer = &w.layers[w.rank[two]];
+    let (lo, hi) = f.bounds(&w, &x, layer, w.pos[two]);
+    assert!(lo <= x[two] && x[two] <= hi);
+    let left = layer[..w.pos[two]]
+        .iter()
+        .filter(|&&v| w.border[v].is_none())
+        .map(|&v| x[v] + 10.0)
+        .fold(f64::NEG_INFINITY, f64::max);
+    if left.is_finite() {
+        assert!(lo - 10.0 - 5.0 >= left + 40.0 - 1e-9);
+    }
+}
