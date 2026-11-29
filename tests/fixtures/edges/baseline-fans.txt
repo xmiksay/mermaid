@@ -125,3 +125,14 @@ state/09-click-and-classdef-styling	0,0
 state/10-direction-transpose	0,0
 d397-zones.mmd	0,0
 d397-subg-labels.mmd	0,0
+r397-01-deep.mmd	0,0
+r397-02-siblings.mmd	0,0
+r397-03-subsub.mmd	0,0
+r397-04-bt.mmd	0,0
+r397-05-rl.mmd	0,0
+r397-06-localdir.mmd	0,0
+r397-07-cycle.mmd	0,0
+r397-08-idnode.mmd	0,0
+r397-09-state.mmd	0,0
+r397-10-concurrent.mmd	0,0
+r397-11-zones-td.mmd	0,0

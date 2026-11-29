@@ -3,12 +3,11 @@
 
 use std::collections::HashMap;
 
-use crate::parse::{EdgeLine, FlowDirection, FlowchartDiagram, NodeShape};
+use crate::parse::{EdgeLine, FlowDirection, FlowchartDiagram};
 use crate::sugiyama::{layout_with, loop_face, Graph, LayoutConfig, NodeId, RouteKey};
 
 use super::builder::SvgBuilder;
 use super::graph_edges::{label_size, EdgeSet};
-use super::style::resolve_edge_style;
 use super::theme::Theme;
 
 mod approach;
@@ -17,17 +16,18 @@ mod detour;
 mod directions;
 mod edges;
 mod nodes;
+mod paths;
 mod round;
 mod route;
 mod shapes;
 mod slots;
+mod titles;
 
 use clusters::{frame_boxes, Subgraphs};
-use detour::Obstacle;
-use directions::*;
 use edges::*;
 use nodes::*;
-use route::{route_all, EdgeIn, EdgePath, Pin, Pt};
+use paths::{route_edges, Geo};
+use route::Pt;
 
 pub(super) const CHAR_W: f64 = 7.5;
 pub(super) const LINE_H: f64 = 20.0;
@@ -162,8 +162,16 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         pos: &pos,
         boxes: &boxes,
         edge_pts: &edge_pts,
+        slides: &subs.slides(&node_sizes, across),
     };
-    let mut paths = route_edges(d, &geo, &routes, theme.font_size);
+    let mut paths = route_edges(d, &geo, &routes, theme.font_size, &[]);
+    // Titles move clear of the edges; where one cannot, the edges go
+    // round it (#397).
+    let mut title_x = titles::title_xs(d, &boxes, &paths);
+    let stuck = titles::title_boxes(d, &boxes, |id| !title_x.contains_key(id));
+    if !stuck.is_empty() {
+        paths = route_edges(d, &geo, &routes, theme.font_size, &stuck);
+    }
     let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
     for (fedge, path) in d.edges.iter().zip(&paths) {
@@ -227,6 +235,9 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         p.0 += shift_x;
         p.1 += shift_y;
     }
+    for x in title_x.values_mut() {
+        *x += shift_x;
+    }
     for b in boxes.values_mut() {
         b.0 += shift_x;
         b.1 += shift_y;
@@ -258,7 +269,7 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
     }
 
     // Subgraph frames (drawn first so they sit under nodes/edges).
-    draw_subgraphs(&mut svg, d, &boxes, theme);
+    draw_subgraphs(&mut svg, d, &boxes, &title_x, theme);
 
     // Edges first, then their labels on top.
     for (fedge, path) in d.edges.iter().zip(&paths) {
@@ -278,120 +289,6 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
     }
 
     svg.finish()
-}
-
-/// Where the nodes, frames and routes ended up, in screen space.
-struct Geo<'g> {
-    id_to_u32: &'g HashMap<String, NodeId>,
-    node_sizes: &'g [(f64, f64)],
-    pos: &'g HashMap<NodeId, (f64, f64)>,
-    boxes: &'g HashMap<String, (f64, f64, f64, f64)>,
-    edge_pts: &'g HashMap<RouteKey, Vec<(f64, f64)>>,
-}
-
-/// Resolve every edge's drawn geometry once, for both the canvas measurement
-/// and the drawing; `None` for an invisible link or an unknown endpoint.
-/// `routes` holds each edge's route key and its label point, if the layout
-/// placed one.
-fn route_edges(
-    d: &FlowchartDiagram,
-    geo: &Geo,
-    routes: &[Option<(RouteKey, Option<Pt>)>],
-    font_size: f64,
-) -> Vec<Option<EdgePath>> {
-    let axes = local_axes(d);
-    // Each placed label is an obstacle to every other edge (#404).
-    let label_ids: Vec<String> = (0..d.edges.len()).map(|k| format!("\0label{k}")).collect();
-    let pins: Vec<Option<Pin>> = d
-        .edges
-        .iter()
-        .zip(routes)
-        .map(|(e, r)| {
-            let at = r.as_ref()?.1?;
-            Some((at, label_size(e.label.as_ref()?, font_size)))
-        })
-        .collect();
-    let ins = d
-        .edges
-        .iter()
-        .enumerate()
-        .map(|(ei, fedge)| {
-            if fedge.line == EdgeLine::Invisible {
-                return None;
-            }
-            let key = routes.get(ei).copied().flatten().map(|r| r.0);
-            let geom = resolve_edge_geometry(
-                fedge,
-                geo.id_to_u32,
-                &d.nodes,
-                geo.node_sizes,
-                geo.pos,
-                geo.boxes,
-                key.and_then(|k| geo.edge_pts.get(&k)),
-            )?;
-            let style = resolve_edge_style(&d.link_style_default, d.edge_styles.get(&ei));
-            // Curve precedence: per-edge `@{ curve }`, then `linkStyle N
-            // interpolate`, then `linkStyle default interpolate`, then the
-            // `config.flowchart.curve` diagram default, else basis.
-            let curve = fedge
-                .curve
-                .or_else(|| d.edge_interpolate.get(&ei).copied())
-                .or(d.default_interpolate)
-                .or(d.config_curve)
-                .unwrap_or_default();
-            // A labelled edge has a route of its own; an unlabelled one is
-            // bowed when its opposite is routed too.
-            let paired = key.is_some_and(|(u, v, own)| {
-                u == v || (own.is_none() && geo.edge_pts.contains_key(&(v, u, None)))
-            });
-            let horizontal = edge_horizontal(&axes, d.direction, &fedge.from, &fedge.to);
-            Some(EdgeIn {
-                geom,
-                edge: fedge,
-                curve,
-                style,
-                horizontal,
-                paired,
-                pin: pins[ei],
-                label_id: pins[ei].map(|_| label_ids[ei].as_str()),
-            })
-        })
-        .collect();
-    let mut obstacles: Vec<Obstacle> = d
-        .nodes
-        .iter()
-        .enumerate()
-        .filter_map(|(i, n)| {
-            Some(Obstacle {
-                id: &n.id,
-                node: EndClip {
-                    center: *geo.pos.get(&(i as NodeId))?,
-                    size: *geo.node_sizes.get(i)?,
-                    shape: Some(n.shape),
-                },
-            })
-        })
-        .collect();
-    obstacles.extend(pins.iter().zip(&label_ids).filter_map(|(p, id)| {
-        let (center, size) = (*p)?;
-        Some(Obstacle {
-            id,
-            node: EndClip {
-                center,
-                size,
-                shape: Some(NodeShape::Rect),
-            },
-        })
-    }));
-    let mut frames: Vec<[f64; 4]> = geo.boxes.values().map(|b| [b.0, b.1, b.2, b.3]).collect();
-    frames.sort_by(|a, b| {
-        a.iter()
-            .zip(b)
-            .fold(std::cmp::Ordering::Equal, |o, (x, y)| {
-                o.then(x.total_cmp(y))
-            })
-    });
-    route_all(ins, &obstacles, &frames)
 }
 
 #[cfg(test)]

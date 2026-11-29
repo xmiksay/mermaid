@@ -7,15 +7,11 @@ use std::collections::{HashMap, HashSet};
 use crate::parse::{StateDiagram, StateTransition};
 use crate::sugiyama::{Cluster, NodeId};
 
-use super::composite::REGION_GAP;
+use super::composite::{Divider, REGION_GAP};
 
 /// How a region's frame (never drawn) pads its states: half a region gap,
 /// so the divider between two regions has room either side.
 const REGION_PAD: f64 = REGION_GAP / 2.0;
-
-/// A dashed divider between two stacked parallel regions: across the frame
-/// at `y` (`true`), or down it at `x`.
-pub(super) type Divider = (bool, f64);
 
 /// The composites as layout clusters (#397): one per composite, plus one
 /// per region of a composite with parallel regions, which stack along the
@@ -293,12 +289,12 @@ impl<'d> Composites<'d> {
                 } else {
                     ((a.0, a.2), (b.0, b.2))
                 };
-                let at = if lo.1 <= hi.0 {
-                    (lo.1 + hi.0) / 2.0
+                let gap = if lo.1 <= hi.0 {
+                    (lo.1, hi.0)
                 } else {
-                    (hi.1 + lo.0) / 2.0
+                    (hi.1, lo.0)
                 };
-                divs.push((vertical, at));
+                divs.push((vertical, (gap.0 + gap.1) / 2.0, gap.0, gap.1));
             }
             out.insert(self.d.composites[k].id.clone(), divs);
         }

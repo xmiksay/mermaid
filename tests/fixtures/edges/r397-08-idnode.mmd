@@ -1,0 +1,15 @@
+flowchart TD
+  subgraph S1[Sub one]
+    a --> b
+  end
+  subgraph S2
+    subgraph S3
+      c
+    end
+  end
+  subgraph Empty[Empty one]
+  end
+  S1 --> c
+  b --> S2
+  S3 --> d
+  d --> S1

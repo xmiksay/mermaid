@@ -270,6 +270,7 @@ pub(super) fn draw_subgraphs(
     svg: &mut SvgBuilder,
     d: &FlowchartDiagram,
     boxes: &HashMap<String, (f64, f64, f64, f64)>,
+    titles: &HashMap<String, f64>,
     theme: &Theme,
 ) {
     let fg = &theme.fg;
@@ -291,8 +292,8 @@ pub(super) fn draw_subgraphs(
         // Upstream draws the cluster title in normal weight, set inside the frame
         // below the top border rather than bold sitting on it (#331).
         svg.text(
-            (x0 + x1) / 2.0,
-            y0 + 18.0,
+            titles.get(&sub.id).copied().unwrap_or((x0 + x1) / 2.0),
+            y0 + super::clusters::TITLE_BASE,
             &format!("text-anchor=\"middle\" fill=\"{label_fill}\" font-size=\"13\""),
             label,
         );

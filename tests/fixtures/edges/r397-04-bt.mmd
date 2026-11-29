@@ -1,0 +1,12 @@
+flowchart BT
+  root --> s1
+  subgraph G1[Group one]
+    s1 --> s2
+    subgraph G2[Inner]
+      s3
+    end
+    s2 --> s3
+  end
+  s3 --> top
+  other --> s2
+  other --> top

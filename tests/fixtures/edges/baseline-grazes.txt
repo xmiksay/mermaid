@@ -97,3 +97,12 @@ d403-f238.mmd	-
 d403-z05.mmd	0:9@-21.87,5:8@-21.96,8:10@0.48,10:9@-3.45,15:16@-12.24,18:9@-21.82,18:10@-24.39,22:13@-5.57,26:10@-2.36
 d397-zones.mmd	-
 d397-subg-labels.mmd	-
+r397-01-deep.mmd	-
+r397-02-siblings.mmd	-
+r397-03-subsub.mmd	-
+r397-04-bt.mmd	-
+r397-05-rl.mmd	-
+r397-06-localdir.mmd	-
+r397-07-cycle.mmd	-
+r397-08-idnode.mmd	-
+r397-11-zones-td.mmd	-

@@ -170,7 +170,13 @@ drawn over a node that is not its member and every member lies inside it,
 and no node overlaps another node or an edge label (`frames.rs`, strict,
 no baseline — #397; `d397-zones` is the issue diagram), no edge label
 straddles a frame's border (`d397-subg-labels`: labelled edges to and
-from subgraphs), no detour leaves an
+from subgraphs); `frames_more.rs` adds, over flowchart and state alike,
+no edge through a frame's title text, no two frames overlapping unless
+one holds the other, no edge label inside a frame neither of its ends
+belongs to, and for state composites: states inside exactly their
+frames, no shapes or labels overlapping and no label on a region divider
+(the `r397-*` fixtures are a reviewer's adversarial cases);
+`nest_perf.rs` keeps eight-deep nesting fast; no detour leaves an
 edge within 3px of a node it does not end on (`baseline-grazes.txt`: the
 grazes there were without detours, written with detours off, each as
 `edge:node@distance`; an edge may never come closer than that), edge labels
@@ -472,7 +478,10 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     contents plus padding: a node relaxes only as far as its neighbours
     allow, and past its own frame's side only as far as that side may
     follow — bounded by what sits beside the frame on any of its ranks —
-    so frames stay clear of non-members by `node_gap` throughout; a final
+    so frames stay clear of non-members by `node_gap` throughout (each
+    frame's own bound is cached until something beside it moves and a
+    moved node shifts its frame's side incrementally, so the cost stays
+    linear in the nesting depth); a final
     longest-path pass over the layers' separation constraints (borders as
     shared variables, least widths as an edge from left to right side)
     makes the result legal whatever label-row alignment did. The median

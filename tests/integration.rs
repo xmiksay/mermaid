@@ -19,6 +19,8 @@ mod edge_through;
 mod flow_nodes;
 #[path = "integration/frames.rs"]
 mod frames;
+#[path = "integration/frames_more.rs"]
+mod frames_more;
 #[path = "integration/nest_perf.rs"]
 mod nest_perf;
 #[path = "integration/svg_read.rs"]

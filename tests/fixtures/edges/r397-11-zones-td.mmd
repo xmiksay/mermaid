@@ -1,0 +1,24 @@
+flowchart TD
+  user([User]) --> lb
+  subgraph dmz[DMZ]
+    lb[Load balancer] --> waf
+  end
+  subgraph app[App tier]
+    subgraph web[Web]
+      w1 & w2
+    end
+    subgraph api[API]
+      a1 & a2
+    end
+  end
+  subgraph data[Data tier]
+    db[(Primary)] --> rep[(Replica)]
+    cache[(Cache)]
+  end
+  waf --> w1 & w2
+  w1 & w2 --> a1 & a2
+  a1 & a2 --> db
+  a1 --> cache
+  a2 -- "warm" --> cache
+  rep -- "backup" --> s3[Object store]
+  mon[Monitoring] -.-> web & api & data

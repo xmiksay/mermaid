@@ -7,7 +7,7 @@ use crate::parse::{State, StateKind, StateTransition};
 use crate::sugiyama::NodeId;
 use crate::svg::builder::{curve_basis_path, SvgBuilder};
 use crate::svg::geometry::{clip_circle, clip_polyline, clip_rect, clip_rhombus};
-use crate::svg::graph_edges::cut_at_box;
+use crate::svg::graph_edges::{cut_at_box, nested_exit, side_exit};
 use crate::svg::theme::Theme;
 
 use super::composite::endpoint_clip;
@@ -31,7 +31,10 @@ pub(super) fn transition_line(
 ) -> Option<Vec<(f64, f64)>> {
     let mut start = endpoint_clip(&tr.from, id_to_u32, states, sizes, pos, boxes)?;
     let mut end = endpoint_clip(&tr.to, id_to_u32, states, sizes, pos, boxes)?;
-    let straight = vec![start.center, end.center];
+    let straight = match route {
+        Some(_) => Vec::new(),
+        None => inside_line(&mut start, &mut end),
+    };
     let mut pts = route.unwrap_or(&straight).clone();
     // An end at a composite was laid out to a state inside it: the route
     // stops where it reaches the frame (#397), a point clip there.
@@ -80,6 +83,45 @@ pub(super) fn transition_line(
         |p| clip_end(p, &start),
         |p| clip_end(p, &end),
     ))
+}
+
+/// The line of a transition the layout does not see (#397): a state to the
+/// composite holding it leaves by the nearest side below the title band, a
+/// composite to one holding it crosses the gap between their frames; ends
+/// on a frame become point clips there. Otherwise centre to centre.
+fn inside_line(start: &mut StateEndClip, end: &mut StateEndClip) -> Vec<(f64, f64)> {
+    let frame = |c: &StateEndClip| {
+        let (p, s) = (c.center, c.size);
+        [
+            p.0 - s.0 / 2.0,
+            p.1 - s.1 / 2.0,
+            p.0 + s.0 / 2.0,
+            p.1 + s.1 / 2.0,
+        ]
+    };
+    let pin = |c: &mut StateEndClip, at: (f64, f64)| {
+        (c.center, c.size) = (at, (0.0, 0.0));
+    };
+    if start.center == end.center && start.size == end.size {
+        return vec![start.center, end.center];
+    }
+    let line = match (start.kind.is_none(), end.kind.is_none()) {
+        (true, false) => side_exit(frame(start), end.center).map(|x| (x, end.center)),
+        (false, true) => side_exit(frame(end), start.center).map(|x| (start.center, x)),
+        (true, true) => nested_exit(frame(start), frame(end))
+            .or_else(|| nested_exit(frame(end), frame(start)).map(|(p, q)| (q, p))),
+        _ => None,
+    };
+    let Some((a, b)) = line else {
+        return vec![start.center, end.center];
+    };
+    if start.kind.is_none() {
+        pin(start, a);
+    }
+    if end.kind.is_none() {
+        pin(end, b);
+    }
+    vec![a, b]
 }
 
 /// Draws a transition's clipped polyline.
