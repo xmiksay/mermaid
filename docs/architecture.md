@@ -32,6 +32,8 @@ src/
 │   ├── builder/    string-based SVG writer (escape, fnum, SvgBuilder, def_arrow_marker, curves, text)
 │   ├── graph_edges.rs  what the graph renderers hand the layout about edges (EdgeSet:
 │   │                label sizes, layout index, RouteKey routes, label points, #404)
+│   ├── frame_loops.rs  loops from a frame back to itself (#397): nested shapes, labels
+│   │                beside them, LoopZone (the room other edges' ends skirt)
 │   ├── geometry.rs  shared edge-clip (clip_rect/circle/rhombus, clip_polyline, clip_rect_ends), polyline_midpoint, fit_edges (viewBox)
 │   ├── color.rs     readable_text_color: contrast-aware label color for filled shapes
 │   ├── label.rs     decode_label: `#…;` entity codes (markdown emphasis → markup.rs)
@@ -51,7 +53,8 @@ src/
 │   │                search, cands, room, body, scene, index, lines); subgraphs (#397):
 │   │                clusters.rs (subgraphs as layout clusters, edges to a subgraph, frame
 │   │                loops), pass.rs (one layout + routing pass, run again for title room),
-│   │                paths.rs (every edge's geometry, frame-end slides and spreading),
+│   │                paths.rs (every edge's geometry), frame_ends.rs (frame-end slides,
+│   │                spreading, ends skirting a frame's loops),
 │   │                titles.rs (titles clear of edges, room for them)
 │   └── {pie,er,gantt,journey,sankey,quadrant,xychart,radar,packet,
 │        mindmap,gitgraph,requirement,architecture,kanban,treemap}.rs
@@ -180,7 +183,8 @@ no edge through a frame's title text, no two frames overlapping unless
 one holds the other, no edge label inside a frame neither of its ends
 belongs to, and for state composites: states inside exactly their
 frames, no shapes or labels overlapping and no label on a region divider
-every edge drawn with some length and none running back along its own end node (the `r397-*` fixtures are
+every edge drawn with some length and none running back along its own end node;
+`frame_ends.rs` keeps every two edge ends on one frame at least 12px apart (the `r397-*` fixtures are
 reviewers' adversarial cases); `frames.rs` also keeps frames as wide as
 their contents, padding and title need, contents centred where the title
 alone widens a frame;
