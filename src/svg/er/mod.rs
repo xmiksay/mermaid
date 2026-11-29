@@ -66,6 +66,7 @@ pub(crate) fn render(d: &ErDiagram, theme: &Theme) -> String {
         edges: set.edges.clone(),
         node_size: node_size_su,
         edge_label: set.labels.clone(),
+        ..Graph::default()
     };
     // A relation label sits on its edge between the cardinality glyphs at
     // each end (#398). The layout gives the label its own row (#404), half a

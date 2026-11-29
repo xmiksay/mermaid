@@ -121,6 +121,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         edges: set.edges.clone(),
         node_size: node_size_su,
         edge_label: set.labels.clone(),
+        ..Graph::default()
     };
     let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
     let raw_h = layout.height;

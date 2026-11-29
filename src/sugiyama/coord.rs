@@ -10,7 +10,8 @@
 //! tightly balanced as full Brandes-Köpf. The public API does not change if
 //! we swap implementations later.
 
-use super::work::Work;
+use super::fence::Fences;
+use super::work::{Side, Work};
 use super::LayoutConfig;
 
 pub(crate) fn assign(w: &mut Work, cfg: &LayoutConfig) {
@@ -19,6 +20,15 @@ pub(crate) fn assign(w: &mut Work, cfg: &LayoutConfig) {
 }
 
 fn assign_y(w: &mut Work, layer_gap: f64) {
+    let (mut above, mut below) = super::nest::frame_room(w);
+    place_y(w, layer_gap, &above, &below);
+    // A frame too short for its title grows into the gaps either side.
+    if super::nest::stretch(w, &mut above, &mut below) {
+        place_y(w, layer_gap, &above, &below);
+    }
+}
+
+fn place_y(w: &mut Work, layer_gap: f64, above: &[f64], below: &[f64]) {
     let n = w.node_count();
     w.y = vec![0.0; n];
     let mut y_cursor = 0.0;
@@ -35,6 +45,15 @@ fn assign_y(w: &mut Work, layer_gap: f64) {
         } else {
             layer_gap
         };
+        // Frames ending above the gap and starting below it fit in it,
+        // with half a gap to spare.
+        let frames =
+            below.get(l).copied().unwrap_or(0.0) + above.get(l + 1).copied().unwrap_or(0.0);
+        let gap = if frames > 0.0 {
+            gap.max(frames + gap / 2.0)
+        } else {
+            gap
+        };
         y_cursor += band_h + gap;
     }
 }
@@ -44,12 +63,17 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
 
     // Phase 1: pack each layer left-to-right at minimum gap, centering each node.
     let mut x = vec![0.0_f64; n];
-    for layer in &w.layers {
-        let mut cursor = 0.0;
-        for &v in layer {
-            x[v] = cursor + w.w[v] / 2.0;
-            cursor += w.w[v] + node_gap;
+    let mut fences = None;
+    if w.clusters.is_empty() {
+        for layer in &w.layers {
+            let mut cursor = 0.0;
+            for &v in layer {
+                x[v] = cursor + w.w[v] / 2.0;
+                cursor += w.w[v] + node_gap;
+            }
         }
+    } else {
+        fences = Fences::legalize(w, &mut x, node_gap);
     }
 
     // A node widened for labelled loops lines up by its own centre, at the
@@ -100,20 +124,23 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                         }
                     } else {
                         let edges = if look_up { &w.in_e[v] } else { &w.out_e[v] };
-                        if edges.is_empty() {
-                            continue;
-                        }
+                        // An edge cut at a frame may skip ranks (#397): only
+                        // neighbours on the next layer pull.
                         let mut positions: Vec<f64> = edges
                             .iter()
                             .map(|&e| {
-                                let u = if look_up {
+                                if look_up {
                                     w.edges[e].src
                                 } else {
                                     w.edges[e].dst
-                                };
-                                x[u] - pad[u]
+                                }
                             })
+                            .filter(|&u| w.rank[u].abs_diff(li) == 1)
+                            .map(|u| x[u] - pad[u])
                             .collect();
+                        if positions.is_empty() {
+                            continue;
+                        }
                         positions.sort_by(|a, b| a.total_cmp(b));
                         let m = positions.len();
                         let median = if m % 2 == 1 {
@@ -124,18 +151,9 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                         median + pad[v]
                     };
 
-                    let hw = w.w[v] / 2.0;
-                    let left_bound = if i > 0 {
-                        let u = layer[i - 1];
-                        x[u] + w.w[u] / 2.0 + node_gap + hw
-                    } else {
-                        f64::NEG_INFINITY
-                    };
-                    let right_bound = if i + 1 < layer.len() {
-                        let u = layer[i + 1];
-                        x[u] - w.w[u] / 2.0 - node_gap - hw
-                    } else {
-                        f64::INFINITY
+                    let (left_bound, right_bound) = match &fences {
+                        Some(f) => f.bounds(w, &x, layer, i),
+                        None => plain_bounds(w, &x, layer, i, node_gap),
                     };
                     let clamped = target.max(left_bound).min(right_bound);
                     let delta = (clamped - x[v]).abs();
@@ -143,6 +161,9 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                         max_shift = delta;
                     }
                     x[v] = clamped;
+                    if let Some(f) = fences.as_mut() {
+                        f.moved(w, &x, v);
+                    }
                 }
             }
         }
@@ -152,6 +173,18 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
     }
     if labelled {
         follow_rows(w, &mut x, &pad, node_gap);
+    }
+    if !w.clusters.is_empty() {
+        fences = Fences::legalize(w, &mut x, node_gap).or(fences);
+    }
+    if let Some(f) = &fences {
+        for (xv, b) in x.iter_mut().zip(&w.border) {
+            match b {
+                Some((c, Side::Left)) => *xv = f.x[*c].0,
+                Some((c, Side::Right)) => *xv = f.x[*c].1,
+                None => {}
+            }
+        }
     }
 
     // Normalize: leftmost edge at x = 0.
@@ -167,7 +200,32 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
             *xv -= min_x;
         }
     }
+    if let Some(f) = fences {
+        let m = if min_x.is_finite() { min_x } else { 0.0 };
+        for (c, &(l, r)) in f.x.iter().enumerate() {
+            w.clusters[c].x = (l - m, r - m);
+        }
+    }
     w.x = x;
+}
+
+/// Where node `v` (position `i` of `layer`) may go without clusters: clear
+/// of its neighbours by `node_gap`.
+fn plain_bounds(w: &Work, x: &[f64], layer: &[usize], i: usize, node_gap: f64) -> (f64, f64) {
+    let hw = w.w[layer[i]] / 2.0;
+    let left = if i > 0 {
+        let u = layer[i - 1];
+        x[u] + w.w[u] / 2.0 + node_gap + hw
+    } else {
+        f64::NEG_INFINITY
+    };
+    let right = if i + 1 < layer.len() {
+        let u = layer[i + 1];
+        x[u] - w.w[u] / 2.0 - node_gap - hw
+    } else {
+        f64::INFINITY
+    };
+    (left, right)
 }
 
 /// Line a label row's lone pairs (two nodes joined by one labelled edge and

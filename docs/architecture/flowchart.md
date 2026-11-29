@@ -203,15 +203,14 @@ its new ones added, as the scene does with markers).
 
 ## Edge labels (#404)
 
-Labels on edges to a subgraph keep the midpoint placement: laying those
-edges out is #397.
+Labels on edges to a subgraph keep the midpoint placement.
 
 Each labelled edge passes its label size to the layout, which gives it a
 label dummy in a label row (see the architecture reference); the label is
 drawn at that point (`EdgePath::pin`, shifted with the canvas) and takes no
-part in the midpoint nudging. Edges the layout does not route — to a
-subgraph, or one whose route a local `direction` or a moved subgraph
-rebuilt — keep the midpoint placement. A labelled edge keeps its own route
+part in the midpoint nudging. Edges with an end at a subgraph keep the
+midpoint placement, as does a member's edge to its own subgraph (never laid
+out). A labelled edge keeps its own route
 (`RouteKey` with its index), so it is never `paired` with its opposite: the
 two already run through separate dummies.
 
@@ -225,23 +224,32 @@ two already run through separate dummies.
   local-`direction`-shifted subgraph frame or a BOW-routed back-edge label
   could land at a negative/overflowing coordinate and get clipped by the
   viewBox.
-- `compute_subgraph_boxes` (`src/svg/flowchart/nodes.rs`) sizes each frame
-  **bottom-up** (deepest nested subgraph first): a frame pads around the union
-  of its own direct members' bounds and its direct children's *already-padded*
-  frames, guaranteeing at least `SUBGRAPH_PAD` between a child's frame and its
-  parent's — flattening straight through to every recursive leaf (the old
-  approach) let a nested child sharing an extremal node with its ancestor pad
-  outward from that same node, leaving zero visible margin between the two
-  frames.
-- `resolve_subgraph_overlaps` (`src/svg/flowchart/nodes.rs`) nudges apart any
-  two **sibling** (non-nested) subgraph frames that still collide after
-  local-direction transposition — sugiyama itself has no notion of subgraph
-  frame padding, only per-node `node_gap`.
-- `apply_local_directions` processes subgraphs innermost-first: direct member
-  nodes transpose individually for a `direction` override, but a direct child
-  subgraph moves as one rigid block (translated, not re-swapped) so its own
-  local direction survives an ancestor's differing transpose instead of being
-  overridden by it.
+- **Subgraph frames come from the layout (#397)**
+  (`src/svg/flowchart/clusters.rs`). Each subgraph is a layout cluster
+  (`Subgraphs::clusters`): its own nodes (a node listed by several belongs
+  to the innermost, then the first, as upstream keeps it where it was
+  first closed in), `SUBGRAPH_PAD` around and `TITLE_H` more on the
+  screen's top side (mapped into layout space per direction), a least width
+  for its title, and `transpose`/`mirror` where its `direction` runs across
+  the diagram's (`RL`/`BT` mirror). The layout keeps every frame clear of
+  every non-member and its members inside it (see the architecture
+  reference, "Clusters"); `frame_boxes` maps `Layout::cluster_box` to
+  screen space. A subgraph no edge crosses is laid out on its own and placed
+  as one block, as upstream; one with a local direction across the
+  diagram's is too, whether linked or not (upstream ignores the direction
+  of a linked subgraph), so its direction holds; every other subgraph is
+  laid out compound. A same-axis local direction (`BT` in `TD`) is
+  ignored, as before.
+- **Edges to a subgraph** are laid out to a member standing in for it
+  (`Subgraphs::layout_ends`, upstream's `findNonClusterChild`: the first
+  member no other member links into — or, for a subgraph source, out of —
+  else the first), flagged in `Graph::cluster_ends` so the layout adds no
+  dummies inside that frame, and `resolve_edge_geometry` cuts the route
+  where it first reaches the frame (`clusters::cut`): that end becomes a
+  point clip on the border. A member's edge to its own subgraph (or
+  between nested subgraphs) is not laid out: it leaves its frame by the
+  nearest side the title is not on (`side_exit`), or runs centre to
+  centre.
 - The `[(text)]` database/cylinder shape (`cylinder` in
   `src/svg/flowchart/shapes.rs`, shared by the plain database shape and the
   lined-disk shape) is one continuous closed path — a native `<ellipse>` top
@@ -331,16 +339,15 @@ two already run through separate dummies.
     nodes leaves and re-enters its faces as a gentle S, matching upstream
     instead of a straight diagonal (#331); see "Edge geometry (#402)" above
     for how the S is built. Endpoints that share a column/row draw straight.
-  - `direction X` inside a subgraph body fills `Subgraph.direction`. The
-    renderer works in screen space and, for a cluster whose flow axis differs
-    from the diagram's, transposes just that cluster's members (and their
-    internal edges) about the cluster centre (`apply_local_directions`) — a TD
-    chain inside a `direction LR` subgraph becomes a horizontal row.
+  - `direction X` inside a subgraph body fills `Subgraph.direction`. A
+    cluster whose flow axis differs from the diagram's is laid out on its
+    own in swapped axes (mirrored for `RL`/`BT`) and placed as one block
+    (#397) — a TD chain inside a `direction LR` subgraph becomes a
+    horizontal row.
   - An edge endpoint naming a subgraph id refers to the cluster, not a node.
     The parser drops any node materialized for a subgraph id (forward ref or
-    edge target); the renderer routes such an edge as a straight connector
-    clipped to the cluster bounding box (`endpoint_clip` → `EndClip` with a
-    `None` shape → rectangle clip).
+    edge target); the renderer lays such an edge out to a member and cuts
+    it at the frame (#397, above).
 - Flowchart `click <id>` sets `FlowNode.click` (`ClickAction::Href` for
   `"url"`/`href` forms, `ClickAction::Callback` for a bare name/`call fn()`).
   The renderer wraps hyperlink nodes in `<a href>` and callback nodes in a

@@ -93,5 +93,6 @@ flowchart/10-click-interactions	-
 flowchart/11-direction-aliases-and-local-direction	-
 flowchart/12-long-labels-and-quoted-text	-
 flowchart/13-semicolons-and-inline-edge-labels	-
-d403-f238.mmd	1:12@-3.38,8:11@0.24
+d403-f238.mmd	-
 d403-z05.mmd	0:9@-21.87,5:8@-21.96,8:10@0.48,10:9@-3.45,15:16@-12.24,18:9@-21.82,18:10@-24.39,22:13@-5.57,26:10@-2.36
+d397-zones.mmd	-

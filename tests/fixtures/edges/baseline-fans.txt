@@ -8,7 +8,7 @@ d2.mmd	0,0
 d3.mmd	0,0
 d403-both-blocked.mmd	0,0
 d403-circles.mmd	0,0
-d403-f238.mmd	0,0
+d403-f238.mmd	0,1
 d403-frames.mmd	0,0
 d403-huge.mmd	0,0
 d403-invis-labels.mmd	1,0
@@ -27,7 +27,7 @@ d403-subg-nested.mmd	0,0
 d403-subg.mmd	0,0
 d403-thick.mmd	0,0
 d403-wide-rank.mmd	3,1
-d403-z05.mmd	0,1
+d403-z05.mmd	0,2
 d5.mmd	0,2
 degen1.mmd	0,0
 degen2.mmd	0,0
@@ -123,3 +123,4 @@ state/07-quoted-state-aliasing	0,0
 state/08-notes-and-bare-id	0,0
 state/09-click-and-classdef-styling	0,0
 state/10-direction-transpose	0,0
+d397-zones.mmd	0,0

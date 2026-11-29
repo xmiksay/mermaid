@@ -5,6 +5,9 @@
 //! (down, then up) and keep the best ordering seen so far. Termination is
 //! either max iterations or several iterations without improvement.
 
+use std::collections::HashMap;
+
+use super::nest_order::{align, arrange, Key};
 use super::work::Work;
 
 pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool) {
@@ -16,6 +19,10 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
             sort_by_key(w, l);
         }
     }
+    let nested = !w.clusters.is_empty();
+    if nested {
+        align(w);
+    }
 
     let mut best_crossings = count_crossings(w);
     let mut best_layers = w.layers.clone();
@@ -26,6 +33,9 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
             sweep_down(w, false);
         } else {
             sweep_up(w, false);
+        }
+        if nested {
+            align(w);
         }
         let c = count_crossings(w);
         if c < best_crossings {
@@ -53,6 +63,9 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
                 sweep_down(w, true);
             } else {
                 sweep_up(w, true);
+            }
+            if nested {
+                align(w);
             }
             let c = count_crossings(w);
             if c < best_crossings {
@@ -120,6 +133,10 @@ fn transpose_layers(w: &mut Work) {
             }
             for i in 0..w.layers[l].len().saturating_sub(1) {
                 let (u, v) = (w.layers[l][i], w.layers[l][i + 1]);
+                // Only within one cluster, so its members stay together.
+                if w.cluster_of[u] != w.cluster_of[v] || w.border[u].or(w.border[v]).is_some() {
+                    continue;
+                }
                 let now = pair_crossings(w, u, v, true) + pair_crossings(w, u, v, false);
                 let swapped = pair_crossings(w, v, u, true) + pair_crossings(w, v, u, false);
                 if swapped < now {
@@ -180,13 +197,18 @@ fn reorder_layer(w: &mut Work, layer_idx: usize, neighbor_layer_idx: usize, acro
         })
         .collect();
 
-    keyed.sort_by(|a, b| {
-        a.0.total_cmp(&b.0)
-            .then(a.1.total_cmp(&b.1))
-            .then(a.2.cmp(&b.2))
-    });
-
-    let new_layer: Vec<usize> = keyed.into_iter().map(|(.., v)| v).collect();
+    let new_layer: Vec<usize> = if w.clusters.is_empty() {
+        keyed.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then(a.1.total_cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+        });
+        keyed.into_iter().map(|(.., v)| v).collect()
+    } else {
+        let keys: HashMap<usize, Key> = keyed.iter().map(|&(b, t, i, v)| (v, (b, t, i))).collect();
+        let key = |v: usize| keys.get(&v).copied().unwrap_or((0.0, 0.0, 0));
+        arrange(w, &layer, &key, None)
+    };
     for (i, &v) in new_layer.iter().enumerate() {
         w.pos[v] = i;
     }
@@ -338,6 +360,7 @@ mod tests {
             edges: edges.to_vec(),
             node_size,
             edge_label: (0..edges.len()).map(|i| (i, (20.0, 10.0))).collect(),
+            ..Graph::default()
         };
         let mut w = Work::from_input(&g).unwrap();
         super::super::cycle::remove(&mut w);

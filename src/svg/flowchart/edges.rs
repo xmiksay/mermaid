@@ -63,12 +63,40 @@ pub(super) fn resolve_edge_geometry(
     boxes: &HashMap<String, (f64, f64, f64, f64)>,
     route: Option<&Vec<(f64, f64)>>,
 ) -> Option<EdgeGeometry> {
-    let start = endpoint_clip(&fedge.from, id_to_u32, nodes, node_sizes, pos, boxes)?;
-    let end = endpoint_clip(&fedge.to, id_to_u32, nodes, node_sizes, pos, boxes)?;
-    let pts: Vec<(f64, f64)> = match route {
+    let mut start = endpoint_clip(&fedge.from, id_to_u32, nodes, node_sizes, pos, boxes)?;
+    let mut end = endpoint_clip(&fedge.to, id_to_u32, nodes, node_sizes, pos, boxes)?;
+    let mut pts: Vec<(f64, f64)> = match route {
         Some(p) if p.len() >= 2 => p.clone(),
-        _ => vec![start.center, end.center],
+        _ => {
+            // A member to its own subgraph leaves by the nearest side the
+            // title is not on.
+            let point = |x: (f64, f64)| EndClip {
+                center: x,
+                size: (0.0, 0.0),
+                shape: None,
+            };
+            if start.shape.is_none() && end.shape.is_some() {
+                if let Some(x) = super::clusters::side_exit(&start, end.center) {
+                    return Some((point(x), end, vec![x, end.center]));
+                }
+            }
+            if end.shape.is_none() && start.shape.is_some() {
+                if let Some(x) = super::clusters::side_exit(&end, start.center) {
+                    return Some((start, point(x), vec![start.center, x]));
+                }
+            }
+            return Some((start, end, vec![start.center, end.center]));
+        }
     };
+    // An end at a subgraph was laid out to a node inside it: the route
+    // stops where it reaches the frame (#397).
+    for (clip, at_end) in [(&mut end, true), (&mut start, false)] {
+        if clip.shape.is_none() {
+            if let Some((r, c)) = super::clusters::cut(&pts, clip, at_end) {
+                (pts, *clip) = (r, c);
+            }
+        }
+    }
     Some((start, end, pts))
 }
 

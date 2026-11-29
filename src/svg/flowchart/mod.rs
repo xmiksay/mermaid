@@ -12,6 +12,7 @@ use super::style::resolve_edge_style;
 use super::theme::Theme;
 
 mod approach;
+mod clusters;
 mod detour;
 mod directions;
 mod edges;
@@ -21,6 +22,7 @@ mod route;
 mod shapes;
 mod slots;
 
+use clusters::{frame_boxes, Subgraphs};
 use detour::Obstacle;
 use directions::*;
 use edges::*;
@@ -76,11 +78,17 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         .collect();
 
     let nodes: Vec<NodeId> = (0..d.nodes.len() as NodeId).collect();
+    let subs = Subgraphs::new(d, &id_to_u32);
     let set = EdgeSet::new(
         &d.edges,
-        |e| Some((*id_to_u32.get(&e.from)?, *id_to_u32.get(&e.to)?)),
+        |e| subs.layout_ends(e),
         |e| {
-            let label = e.label.as_ref().filter(|_| e.line != EdgeLine::Invisible)?;
+            // A label on an edge to a subgraph keeps the midpoint placement.
+            let plain = id_to_u32.contains_key(&e.from) && id_to_u32.contains_key(&e.to);
+            let label = e
+                .label
+                .as_ref()
+                .filter(|_| e.line != EdgeLine::Invisible && plain)?;
             Some(label_size(label, theme.font_size))
         },
         matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft),
@@ -104,6 +112,8 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         edges: set.edges.clone(),
         node_size: node_size_su,
         edge_label: set.labels.clone(),
+        clusters: subs.clusters(),
+        cluster_ends: subs.cluster_ends(&set.index),
     };
     let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
 
@@ -118,18 +128,19 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         (tx + CANVAS_PAD, ty + CANVAS_PAD + title_h)
     };
 
-    // Screen-space node positions and edge polylines. Working in screen space
-    // (rather than transforming lazily at draw time) lets a subgraph with a
-    // local `direction` transpose just its own members in place.
+    // Screen-space node positions, edge polylines and subgraph frames: the
+    // layout keeps every frame clear of its non-members (#397).
     let mut pos: HashMap<NodeId, (f64, f64)> = (0..d.nodes.len() as NodeId)
-        .map(|u| (u, transform(layout.node_pos[&u])))
+        .map(|u| {
+            (
+                u,
+                transform(layout.node_pos.get(&u).copied().unwrap_or_default()),
+            )
+        })
         .collect();
-    let mut edge_pts = set.routes(&layout, transform);
-
-    apply_local_directions(d, dir, &id_to_u32, &mut pos, &mut edge_pts);
-    resolve_subgraph_overlaps(d, &id_to_u32, &mut pos, &mut edge_pts, &node_sizes);
-    // Each edge's route, and where the layout put its label on it — unless a
-    // moved subgraph rebuilt the route.
+    let edge_pts = set.routes(&layout, transform);
+    let mut boxes = frame_boxes(d, &layout, transform);
+    // Each edge's route, and where the layout put its label on it.
     let routes: Vec<Option<(RouteKey, Option<Pt>)>> = (0..d.edges.len())
         .map(|k| {
             let key = set.key(&layout, k)?;
@@ -137,8 +148,6 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
             Some((key, at))
         })
         .collect();
-
-    let mut boxes = compute_subgraph_boxes(d, &id_to_u32, &pos, &node_sizes);
 
     // Canvas sizing is a measure-then-shift pass: a subgraph's local
     // `direction` can transpose its members to sit left of/above everything
