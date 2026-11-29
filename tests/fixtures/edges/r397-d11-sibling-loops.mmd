@@ -1,0 +1,11 @@
+flowchart TD
+  subgraph L [Left frame]
+    l1
+  end
+  subgraph R [Right frame]
+    r1
+  end
+  L -->|ll| L
+  R -->|rr| R
+  L --> R
+  R --> L

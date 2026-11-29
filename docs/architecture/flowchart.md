@@ -251,7 +251,8 @@ two already run through separate dummies.
 - **Edges to a subgraph** are laid out to a member standing in for it
   (`Subgraphs::layout_ends`, upstream's `findNonClusterChild`: the first
   member no other member links into — or, for a subgraph source, out of —
-  else the first), flagged in `Graph::cluster_ends` so the layout adds no
+  a link to a subgraph nested in it counting as one to its members, else
+  the first), flagged in `Graph::cluster_ends` so the layout adds no
   dummies inside that frame, and `resolve_edge_geometry` cuts the route
   where it first reaches the frame (`clusters::cut`): that end becomes a
   point clip on the border. Where two edges are laid out on one pair of
@@ -279,16 +280,23 @@ two already run through separate dummies.
   still without room stays centred and the edges are routed round it
   (`paths::route_edges`), after which the other titles are placed again.
 - **Frame ends spread (#397)**: ends cut at one frame's side that would
-  land within a head's width of each other — edges from different places
-  into one subgraph — spread along that side in the order their lines come
-  from, closer together on a side too short for them, and off the stretch
-  a frame's own loops use (`frame_ends::spread_frame_ends`). An edge from a
-  subgraph to itself loops out of its frame's right side (below it in a
-  sideways flow), square to it, and back: several nest, each further out,
-  their ends 18px apart along the side, a label just past its loop's far
-  side inside the next one (`frame_loops::{frame_loops, frame_loop,
-  frame_loop_label}`), and the layout keeps their room past the frame
-  (`Cluster::margin`). Another edge's end on that side keeps 20px off the
+  land within a head's width of each other, or in crossing order — edges
+  from different places into one subgraph — spread along that side in the
+  order their lines come from, 10px clear of its corners, closer together
+  on a side too short for them, and off the stretch a frame's own loops
+  use; ends that stretch's sides cannot hold go round the nearer corner
+  onto the next side (`frame_space::settle`, run twice so the second time
+  orders each end by where its line's other end settled:
+  `frame_ends::spread_frame_ends`). An edge from a subgraph to itself loops
+  out of its frame's right side (below it in a sideways flow), square to
+  it, and back: several nest, each further out, their ends 18px apart
+  along the side, a label just past its loop's far side inside the next
+  one, whose ends clear the label along the side too
+  (`frame_loops::{frame_loops, frame_loop, frame_loop_label}`); the layout
+  keeps their room past the frame (`Cluster::margin`) and makes the side
+  long enough for their ends (`Cluster::min`). A subgraph edge's node end
+  keeps where its line lands, so one landing on another edge's head tip
+  slides along the node's face (`paths::part_plain_ends`). Another edge's end on that side keeps 20px off the
   loops' ends and leaves square to the side, out past the loops and their
   labels before it turns (`LoopZone::skirt`); state composites alike.
 - The `[(text)]` database/cylinder shape (`cylinder` in

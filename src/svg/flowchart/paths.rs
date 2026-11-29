@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::parse::{EdgeLine, FlowchartDiagram, NodeShape};
+use crate::parse::{EdgeHead, EdgeLine, FlowchartDiagram, NodeShape};
 use crate::sugiyama::{NodeId, RouteKey};
 use crate::svg::graph_edges::label_size;
 use crate::svg::style::resolve_edge_style;
@@ -165,5 +165,90 @@ pub(super) fn route_edges(
             })
     });
     frame_ends::spread_frame_ends(&mut ins, geo.boxes);
-    route_all(ins, &obstacles, &frames)
+    let mut paths = route_all(ins, &obstacles, &frames);
+    part_plain_ends(&mut paths, d, geo);
+    paths
+}
+
+/// How far a bare end keeps from another edge's head on one node.
+const TIP_CLEAR: f64 = 12.0;
+
+/// An edge to or from a subgraph keeps its node end where its line lands
+/// (no face slot): one that lands on another edge's head tip — an opposite
+/// pair between a node and a frame — slides along the node's face, clear
+/// of it (#397).
+fn part_plain_ends(paths: &mut [Option<EdgePath>], d: &FlowchartDiagram, geo: &Geo) {
+    let node = |id: &str| -> Option<(Pt, (f64, f64))> {
+        let &u = geo.id_to_u32.get(id)?;
+        Some((*geo.pos.get(&u)?, *geo.node_sizes.get(u as usize)?))
+    };
+    // (edge, which end, node centre and size, marked, point).
+    let mut ends = Vec::new();
+    for (k, (e, p)) in d.edges.iter().zip(paths.iter()).enumerate() {
+        let Some(p) = p else { continue };
+        for (which, id, other, head) in [(0, &e.from, &e.to, e.tail), (1, &e.to, &e.from, e.head)] {
+            let at = if which == 0 {
+                p.ctrl.first()
+            } else {
+                p.ctrl.last()
+            };
+            if let (Some(&at), Some(n)) = (at, node(id)) {
+                let frame_line = node(other).is_none() && e.from != e.to;
+                ends.push((k, which, n, head != EdgeHead::None, frame_line, at));
+            }
+        }
+    }
+    let mut moves: Vec<(usize, usize, Pt)> = Vec::new();
+    for b in &ends {
+        let (k, which, (c, size), marked, frame_line, at) = *b;
+        if marked || !frame_line {
+            continue;
+        }
+        let Some(tip) = ends
+            .iter()
+            .filter(|h| h.3 && h.0 != k && h.2 .0 == c)
+            .map(|h| h.5)
+            .find(|h| (h.0 - at.0).hypot(h.1 - at.1) < TIP_CLEAR)
+        else {
+            continue;
+        };
+        // Along the face it lands on: across a flat face, up a side.
+        let flat = ((at.1 - c.1) / size.1).abs() >= ((at.0 - c.0) / size.0).abs();
+        let (pos, from, lo, hi) = if flat {
+            (
+                at.0,
+                tip.0,
+                c.0 - size.0 / 2.0 + 4.0,
+                c.0 + size.0 / 2.0 - 4.0,
+            )
+        } else {
+            (
+                at.1,
+                tip.1,
+                c.1 - size.1 / 2.0 + 4.0,
+                c.1 + size.1 / 2.0 - 4.0,
+            )
+        };
+        let away = if pos >= from { 1.0 } else { -1.0 };
+        let mut to = from + away * TIP_CLEAR;
+        if to < lo || to > hi {
+            to = from - away * TIP_CLEAR;
+        }
+        let to = to.clamp(lo, hi.max(lo));
+        moves.push((k, which, if flat { (to, at.1) } else { (at.0, to) }));
+    }
+    for (k, which, q) in moves {
+        let Some(Some(p)) = paths.get_mut(k) else {
+            continue;
+        };
+        for pts in [&mut p.ctrl, &mut p.label] {
+            if let Some(e) = if which == 0 {
+                pts.first_mut()
+            } else {
+                pts.last_mut()
+            } {
+                *e = q;
+            }
+        }
+    }
 }

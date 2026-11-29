@@ -1,0 +1,11 @@
+stateDiagram-v2
+  direction LR
+  [*] --> C
+  C --> C : a long loop label here
+  C --> C : b
+  C --> D
+  D --> C : back
+  state C {
+    [*] --> m
+    m --> n
+  }

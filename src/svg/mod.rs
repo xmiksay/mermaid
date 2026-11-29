@@ -22,6 +22,7 @@ mod decorate;
 mod er;
 mod flowchart;
 mod frame_loops;
+mod frame_space;
 mod gantt;
 mod gantt_date;
 mod geometry;

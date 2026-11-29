@@ -1,0 +1,15 @@
+flowchart TD
+  A[a] --> S
+  B[b] --> S
+  C[c] --> S
+  D[d] --> S
+  S --> E[e]
+  S --> F[f]
+  S --> G[g]
+  S -->|self| S
+  H[h] --> S
+  subgraph S [Hub]
+    h1[one] --> h2[two]
+  end
+  E --> S
+  F --> S

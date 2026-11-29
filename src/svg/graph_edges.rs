@@ -9,7 +9,9 @@ use crate::sugiyama::{Layout, NodeId, RouteKey};
 
 pub(super) type Pt = (f64, f64);
 
-pub(super) use super::frame_loops::{frame_loop, frame_loop_label, frame_loops, LoopZone};
+pub(super) use super::frame_loops::{
+    frame_loop, frame_loop_label, frame_loops, FrameLoopSpecs, LoopZone,
+};
 
 /// A diagram's edges as laid out: the layout edges, the label size of each
 /// labelled one (in layout space), and each diagram edge's layout index.

@@ -1,0 +1,52 @@
+flowchart TD
+subgraph S0[Level 0]
+  n0_0 --> n0_1
+  n0_1 --> n0_2
+  n0_2 --> n0_3
+  n0_3 --> n0_4
+  subgraph S1[Level 1]
+    n1_0 --> n1_1
+    n1_1 --> n1_2
+    n1_2 --> n1_3
+    n1_3 --> n1_4
+    subgraph S2[Level 2]
+      n2_0 --> n2_1
+      n2_1 --> n2_2
+      n2_2 --> n2_3
+      n2_3 --> n2_4
+      subgraph S3[Level 3]
+        n3_0 --> n3_1
+        n3_1 --> n3_2
+        n3_2 --> n3_3
+        n3_3 --> n3_4
+        subgraph S4[Level 4]
+          n4_0 --> n4_1
+          n4_1 --> n4_2
+          n4_2 --> n4_3
+          n4_3 --> n4_4
+          subgraph S5[Level 5]
+            n5_0 --> n5_1
+            n5_1 --> n5_2
+            n5_2 --> n5_3
+            n5_3 --> n5_4
+          end
+        end
+      end
+    end
+  end
+end
+  n0_4 --> n1_0
+  out0 --> n1_2
+  n1_3 --> out0b
+  n1_4 --> n2_0
+  out1 --> n2_2
+  n2_3 --> out1b
+  n2_4 --> n3_0
+  out2 --> n3_2
+  n3_3 --> out2b
+  n3_4 --> n4_0
+  out3 --> n4_2
+  n4_3 --> out3b
+  n4_4 --> n5_0
+  out4 --> n5_2
+  n5_3 --> out4b

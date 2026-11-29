@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use super::route::{EdgeIn, Pt};
+use crate::svg::frame_space::{point, settle, End};
 use crate::svg::graph_edges::LoopZone;
 
 /// Slide each end cut at a frame (a point clip on its border) along that
@@ -43,18 +44,25 @@ pub(super) fn slide_cut_ends(
     }
 }
 
-/// How far apart ends meeting one frame's side sit: a head and a margin.
-const FRAME_END_GAP: f64 = 20.0;
-
-/// Spread ends cut at one frame's side that would land on each other —
-/// edges from different places into one subgraph — along that side, in
-/// the order their lines come from, kept 8px inside its corners (closer
-/// together where the side is short) (#397). A frame's loops to itself
-/// keep their own ends.
+/// Space the ends cut at each frame's side (`frame_space::space`): ends
+/// that would land on each other — edges from different places into one
+/// subgraph — spread along it in the order their lines come from, off the
+/// stretch the frame's own loops use and clear of its corners (#397); then
+/// every end on a loop side skirts the loops. Loops keep their own ends.
 pub(super) fn spread_frame_ends(
     ins: &mut [Option<EdgeIn>],
     boxes: &HashMap<String, (f64, f64, f64, f64)>,
 ) {
+    // Twice: the second time each end is ordered by where the other ends
+    // of its line settled, so lines between two frames do not cross.
+    for _ in 0..2 {
+        space_once(ins, boxes);
+    }
+    let zones = loop_zones(ins, boxes);
+    skirt_loops(ins, boxes, &zones);
+}
+
+fn space_once(ins: &mut [Option<EdgeIn>], boxes: &HashMap<String, (f64, f64, f64, f64)>) {
     // (frame, side: 0 top, 1 bottom, 2 left, 3 right) -> (edge, which end).
     let mut sides: HashMap<(&str, u8), Vec<(usize, usize)>> = HashMap::new();
     for (i, e) in ins.iter().enumerate() {
@@ -89,67 +97,48 @@ pub(super) fn spread_frame_ends(
         }
     }
     let zones = loop_zones(ins, boxes);
-    let mut moves: Vec<(usize, usize, Pt)> = Vec::new();
+    let at = |i: usize, which: usize| -> Option<(Pt, Pt)> {
+        let e = ins.get(i)?.as_ref()?;
+        let pts = &e.geom.2;
+        if which == 0 {
+            Some((*pts.first()?, *pts.get(1)?))
+        } else {
+            Some((*pts.last()?, *pts.get(pts.len().checked_sub(2)?)?))
+        }
+    };
+    let mut frames: HashMap<&str, Vec<(usize, usize, End)>> = HashMap::new();
     for ((id, side), ends) in &sides {
+        let side = usize::from(*side);
+        let coord = |p: Pt| if side < 2 { p.0 } else { p.1 };
+        for &(i, w) in ends {
+            if let Some((p, from)) = at(i, w) {
+                let end = End {
+                    side,
+                    at: coord(p),
+                    came: coord(from),
+                };
+                frames.entry(id).or_default().push((i, w, end));
+            }
+        }
+    }
+    let mut moves: Vec<(usize, usize, Pt)> = Vec::new();
+    for (id, ends) in &frames {
         let Some(&(x0, y0, x1, y1)) = boxes.get(*id) else {
             continue;
         };
-        let along = usize::from(*side >= 2);
-        let at = |i: usize, which: usize| -> Option<(Pt, Pt)> {
-            let e = ins.get(i)?.as_ref()?;
-            let pts = &e.geom.2;
-            let (p, from) = if which == 0 {
-                (*pts.first()?, *pts.get(1)?)
-            } else {
-                (*pts.last()?, *pts.get(pts.len().checked_sub(2)?)?)
-            };
-            Some((p, from))
-        };
-        let coord = |p: Pt| if along == 0 { p.0 } else { p.1 };
-        let mut placed: Vec<(f64, f64, usize, usize, Pt)> = ends
-            .iter()
-            .filter_map(|&(i, w)| at(i, w).map(|(p, from)| (coord(p), coord(from), i, w, p)))
-            .collect();
-        let band = zones.get(&(id.to_string(), *side)).map(LoopZone::keep_off);
-        let (lo, hi) = if along == 0 {
-            (x0 + 8.0, x1 - 8.0)
-        } else {
-            (y0 + 8.0, y1 - 8.0)
-        };
-        // Out of the loops' stretch, to its nearer end that fits the side.
-        let clear = |c: f64| match band {
-            Some((a, z)) if c > a && c < z => {
-                if (c - a < z - c && a >= lo) || z > hi {
-                    a
-                } else {
-                    z
-                }
-            }
-            _ => c,
-        };
-        placed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-        let crowded = placed
-            .windows(2)
-            .any(|w| (w[0].0 - w[1].0).abs() < FRAME_END_GAP);
-        if !crowded {
-            for &(c, _, i, w, p) in &placed {
-                let d = clear(c);
-                if d != c {
-                    moves.push((i, w, if along == 0 { (d, p.1) } else { (p.0, d) }));
-                }
-            }
+        let hole = [1u8, 3]
+            .into_iter()
+            .find_map(|s| Some((usize::from(s), zones.get(&(id.to_string(), s))?.keep_off())));
+        let crowded = (0..4).any(|s| ends.iter().filter(|e| e.2.side == s).count() > 1);
+        if !crowded && hole.is_none() {
             continue;
         }
-        let n = placed.len() as f64;
-        let mean = placed.iter().map(|p| p.0).sum::<f64>() / n;
-        // On a side too short for them all, closer together, never stacked.
-        let gap = FRAME_END_GAP.min((hi - lo).max(0.0) / (n - 1.0));
-        let span = gap * (n - 1.0);
-        let start = (mean - span / 2.0).max(lo).min((hi - span).max(lo));
-        for (k, &(_, _, i, w, p)) in placed.iter().enumerate() {
-            let c = clear(start + gap * k as f64);
-            let q = if along == 0 { (c, p.1) } else { (p.0, c) };
-            moves.push((i, w, q));
+        let b = [x0, y0, x1, y1];
+        let list: Vec<End> = ends.iter().map(|e| e.2).collect();
+        for (&(i, w, e), (side, to)) in ends.iter().zip(settle(b, &list, hole)) {
+            if side != e.side || (to - e.at).abs() > 1e-9 {
+                moves.push((i, w, point(b, side, to)));
+            }
         }
     }
     for (i, which, q) in moves {
@@ -171,7 +160,6 @@ pub(super) fn spread_frame_ends(
             *p = q;
         }
     }
-    skirt_loops(ins, boxes, &zones);
 }
 
 type Boxes = HashMap<String, (f64, f64, f64, f64)>;

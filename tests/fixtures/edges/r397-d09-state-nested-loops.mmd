@@ -1,0 +1,13 @@
+stateDiagram-v2
+  [*] --> Outer
+  Outer --> Outer : outer tick
+  Outer --> Done
+  state Outer {
+    [*] --> Inner
+    Inner --> Inner : inner tick
+    Inner --> Other
+    state Inner {
+      [*] --> x
+      x --> y
+    }
+  }

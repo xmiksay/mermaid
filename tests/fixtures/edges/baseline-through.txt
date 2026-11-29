@@ -77,3 +77,7 @@ r397-in2-selfloop.mmd	0
 r397-c08-state-back.mmd	0
 r397-c09-state-nested.mmd	0
 r397-c10-state-loops.mmd	0
+r397-d06-state-loop-inout.mmd	0
+r397-d09-state-nested-loops.mmd	0
+r397-d10-lr-state-loops.mmd	0
+r397-d14-state-crowd.mmd	0

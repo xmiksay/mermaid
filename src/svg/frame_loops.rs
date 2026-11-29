@@ -2,35 +2,56 @@
 //! (#397): nested out of one side, labels beside them, and the room they
 //! take there that other edges keep out of.
 
+use std::collections::HashMap;
+
 use super::graph_edges::Pt;
+
+/// A diagram's frame loops: per edge its `(far, near)`, and per frame the
+/// room past its side they need and the least length of side they take.
+pub(crate) type FrameLoopSpecs = (HashMap<usize, (f64, f64)>, HashMap<usize, (f64, f64)>);
 
 /// How far apart the ends of nested frame loops sit along the side.
 const LOOP_END_GAP: f64 = 18.0;
 /// Room between a frame loop's far side and its label.
 const LOOP_LABEL_GAP: f64 = 6.0;
 
+/// How far a frame's outermost loop end keeps from the side's corners.
+const LOOP_CORNER: f64 = 14.0;
+
 /// Loops from one frame back to itself (#397), innermost first, each with
 /// its label's size if labelled: how far out each runs past the frame's
 /// side and how far its ends sit from the side's middle (`(far, near)`),
 /// nested so none crosses another, ends `LOOP_END_GAP` apart, and each
-/// label beside its loop's far side, inside the next loop; and the room
-/// they all need past the side. `across` puts them below the frame (a
-/// sideways flow) instead of right of it.
-pub(super) fn frame_loops(labels: &[Option<Pt>], across: bool) -> (Vec<(f64, f64)>, f64) {
-    let ext = |l: &Option<Pt>| l.map_or(0.0, |(w, h)| if across { h } else { w });
-    let mut out = Vec::with_capacity(labels.len());
-    let mut beyond = 0.0;
-    for (k, l) in labels.iter().enumerate() {
-        let far = if k == 0 { 36.0 } else { beyond + LOOP_END_GAP };
-        out.push((far, 12.0 + LOOP_END_GAP * k as f64));
-        let e = ext(l);
+/// label beside its loop's far side, inside the next loop (whose ends
+/// clear the label along the side too); the room they all need past the
+/// side; and the least length of side that holds their ends. `across`
+/// puts them below the frame (a sideways flow) instead of right of it.
+pub(super) fn frame_loops(labels: &[Option<Pt>], across: bool) -> (Vec<(f64, f64)>, f64, f64) {
+    // A label's extent out from the side, and along it.
+    let ext = |l: &Option<Pt>| l.map_or((0.0, 0.0), |(w, h)| if across { (h, w) } else { (w, h) });
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(labels.len());
+    let (mut beyond, mut wide) = (0.0, 0.0_f64);
+    for l in labels {
+        let (far, near) = match out.last() {
+            None => (36.0, 12.0),
+            // The next loop's ends clear the label along the side, with
+            // room for its curve rounding its corners inward.
+            Some(&(_, n)) => (
+                beyond + LOOP_END_GAP,
+                (n + LOOP_END_GAP).max(wide / 2.0 + LOOP_LABEL_GAP + 10.0),
+            ),
+        };
+        out.push((far, near));
+        let (e, along) = ext(l);
         beyond = if e > 0.0 {
             far + LOOP_LABEL_GAP + e
         } else {
             far
         };
+        wide = along;
     }
-    (out, beyond + 8.0)
+    let span = out.last().map_or(0.0, |&(_, n)| 2.0 * (n + LOOP_CORNER));
+    (out, beyond + 8.0, span)
 }
 
 /// Where the label (`size`) of a frame loop `(far, _)` from frame `b`
@@ -191,7 +212,8 @@ mod tests {
 
     #[test]
     fn nested_loops_keep_ends_apart_and_labels_inside_the_next() {
-        let (specs, room) = frame_loops(&[Some((60.0, 18.0)), None], false);
+        let (specs, room, span) = frame_loops(&[Some((60.0, 18.0)), None], false);
+        assert!(span >= 2.0 * specs[1].1, "the side holds the outer ends");
         let (inner, outer) = (specs[0], specs[1]);
         assert!(outer.1 - inner.1 >= 16.0, "ends apart along the side");
         let label = frame_loop_label(B, inner.0, (60.0, 18.0), false);
@@ -201,6 +223,12 @@ mod tests {
             "label inside the next loop"
         );
         assert!(room >= outer.0);
+    }
+
+    #[test]
+    fn a_label_along_the_side_is_cleared_by_the_next_loops_ends() {
+        let (specs, _, _) = frame_loops(&[Some((120.0, 18.0)), None], true);
+        assert!(specs[1].1 > 60.0, "{specs:?}");
     }
 
     #[test]
