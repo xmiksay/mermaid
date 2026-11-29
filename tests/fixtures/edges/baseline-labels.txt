@@ -111,7 +111,7 @@ st.mmd	0,0
 state-loop.mmd	0,0
 state-loops2.mmd	0,0
 state.mmd	0,0
-statenest.mmd	1,0
+statenest.mmd	0,0
 states.mmd	0,0
 sub-back.mmd	0,0
 sub.mmd	0,0
@@ -142,7 +142,7 @@ state/02-basic-transitions	0,0
 state/03-composite-nested-state	0,0
 state/04-parallel-regions	0,0
 state/05-choice-fork-join	0,0
-state/06-history-shallow-and-deep	3,2
+state/06-history-shallow-and-deep	0,0
 state/07-quoted-state-aliasing	0,0
 state/08-notes-and-bare-id	0,0
 state/09-click-and-classdef-styling	0,0
@@ -172,3 +172,4 @@ requirement/06-quoted-names-and-docref	0,0
 requirement/07-direction-and-styling	0,0
 requirement/08-contains-hierarchy	0,0
 d397-zones.mmd	0,0
+d397-subg-labels.mmd	0,0

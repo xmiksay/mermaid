@@ -1,0 +1,13 @@
+flowchart TD
+  A[Start] -->|enter group| S
+  subgraph S [Group]
+    B --> C
+    D
+  end
+  S -->|leave| E[End]
+  D -->|side| F[Side]
+  F -->|back in| S
+  subgraph T [Other]
+    G --> H
+  end
+  S -->|across frames| T

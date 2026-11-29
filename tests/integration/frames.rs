@@ -98,6 +98,22 @@ pub(crate) fn frame_faults(src: &str) -> Vec<String> {
     out
 }
 
+/// `label on frame` for each edge label straddling a frame's border: a
+/// label lies inside a frame or clear of it.
+pub(crate) fn labels_on_frames(src: &str) -> Vec<String> {
+    let svg = render(src).expect("renders");
+    let mut out = Vec::new();
+    for (b, text) in labels(&svg) {
+        for f in frames(&svg) {
+            let inside = f.b.0 <= b.0 && b.2 <= f.b.2 && f.b.1 <= b.1 && b.3 <= f.b.3;
+            if overlap(b, f.b) > 0.0 && !inside {
+                out.push(format!("{text} on frame {:?}", f.b));
+            }
+        }
+    }
+    out
+}
+
 /// `a/b` for each two nodes that overlap, `a/label` for a node under an
 /// edge label.
 pub(crate) fn overlaps(src: &str) -> Vec<String> {
@@ -142,6 +158,18 @@ fn no_node_overlaps_a_node_or_a_label() {
         })
         .collect();
     assert!(bad.is_empty(), "overlaps:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn edge_labels_keep_off_frame_borders() {
+    let bad: Vec<String> = graph_sources(&["flowchart"])
+        .into_iter()
+        .filter_map(|(name, src)| {
+            let o = labels_on_frames(&src);
+            (!o.is_empty()).then(|| format!("{name}: {}", o.join(", ")))
+        })
+        .collect();
+    assert!(bad.is_empty(), "labels on frames:\n{}", bad.join("\n"));
 }
 
 /// The gates see what they guard: a frame drawn over a stranger, and a
