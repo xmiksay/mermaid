@@ -36,7 +36,10 @@ pub(super) const PAD_Y: f64 = 12.0;
 pub(super) const MIN_W: f64 = 60.0;
 pub(super) const MIN_H: f64 = 40.0;
 const CANVAS_PAD: f64 = 24.0;
-pub(super) const SUBGRAPH_PAD: f64 = 16.0;
+/// Room between a subgraph's frame and what it holds: upstream's dagre puts
+/// a frame's side half a node gap plus half an edge gap (35px) from its
+/// nodes; a little less keeps nested frames compact (#397).
+pub(super) const SUBGRAPH_PAD: f64 = 28.0;
 /// Vertical space reserved above the graph for a frontmatter title.
 const TITLE_BAND: f64 = 46.0;
 
