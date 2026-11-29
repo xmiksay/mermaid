@@ -1,0 +1,13 @@
+stateDiagram-v2
+  [*] --> Busy
+  Idle --> Busy : start
+  Busy --> Idle : stop
+  Busy --> Busy : tick
+  Busy --> Busy : tock
+  Busy --> Error : fail
+  Error --> Busy : recover
+  state Busy {
+    [*] --> Working
+    Working --> Waiting
+    Waiting --> Working
+  }

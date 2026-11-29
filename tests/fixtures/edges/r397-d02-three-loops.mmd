@@ -1,0 +1,10 @@
+flowchart TD
+  A[Start] --> G
+  G -->|retry| G
+  G --> G
+  G -->|refresh token| G
+  G -->|x| G
+  G --> E[End]
+  subgraph G [Gateway]
+    g1[auth]
+  end

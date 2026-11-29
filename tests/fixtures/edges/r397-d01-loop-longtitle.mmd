@@ -1,0 +1,9 @@
+flowchart TD
+  X[Entry] --> S
+  Y[Side] --> S
+  S --> Z[Exit]
+  S -->|again| S
+  subgraph S [A very long subgraph title that is much wider than its contents]
+    a[a] --> b[b]
+  end
+  W[Right feeder] --> S

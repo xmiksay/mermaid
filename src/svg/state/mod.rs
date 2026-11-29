@@ -255,9 +255,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
             .and_then(|b| loops.line(k, [b.0, b.1, b.2, b.3]));
         let route = looped.as_ref().or(keys[k].and_then(|key| routed.get(&key)));
         let at = (squared[k], flow);
-        let mut line = transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, at)?;
-        loops.skirt(d, tr, boxes, &mut line);
-        Some(line)
+        transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, at)
     };
     let all = |pos: &HashMap<NodeId, (f64, f64)>,
                boxes: &HashMap<String, (f64, f64, f64, f64)>,
@@ -268,7 +266,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
             .enumerate()
             .map(|(k, tr)| line(k, tr, pos, boxes, routed))
             .collect();
-        spread_frame_ends(&mut v, boxes);
+        loops.settle(d, &mut v, boxes);
         v
     };
     let drawn = all(&pos, &boxes, &routed)

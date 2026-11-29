@@ -114,9 +114,11 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         across,
     );
     let mut clusters = subs.clusters();
-    for (&i, &r) in &loop_room {
+    for (&i, &(r, span)) in &loop_room {
         if let Some(c) = clusters.get_mut(i) {
             c.margin = r;
+            // The loops' side runs along the layout's ranks either way.
+            c.min.1 = c.min.1.max(span);
         }
     }
     let g = Graph {

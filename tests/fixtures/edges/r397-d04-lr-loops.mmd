@@ -1,0 +1,8 @@
+flowchart LR
+  A[in] --> S
+  S --> B[out]
+  S -->|retry later| S
+  S -->|poll again please| S
+  subgraph S [Service]
+    s1[one] --> s2[two]
+  end

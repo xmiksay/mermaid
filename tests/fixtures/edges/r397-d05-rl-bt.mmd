@@ -1,0 +1,8 @@
+flowchart BT
+  A[in] --> S
+  S --> B[out]
+  S -->|loop| S
+  C[c] --> S
+  subgraph S [Service with a fairly long title]
+    s1[one]
+  end

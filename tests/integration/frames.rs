@@ -153,6 +153,7 @@ pub(crate) fn frame_widths(src: &str) -> Vec<String> {
     let fs = frames(&svg);
     let ts = crate::frames_more::titles(&svg);
     let ls = labels(&svg);
+    let lines = crate::svg_read::drawn(&svg);
     let mut out = Vec::new();
     for (&s, f) in held.iter().zip(&fs) {
         let id = &d.subgraphs[s].id;
@@ -185,7 +186,23 @@ pub(crate) fn frame_widths(src: &str) -> Vec<String> {
         let titled = fw <= tw + 2.0 * PAD_MOST + SLACK;
         if titled && fw > cw + 2.0 * PAD_MOST + SLACK {
             let (l, r) = (c.0 - f.b.0, f.b.2 - c.1);
-            let held = |gap: f64, at_side: bool| at_side && gap <= tw + 2.0 * PAD_MOST + SLACK;
+            // Only where an edge crosses the title's band inside the frame,
+            // the reason the title went to one side.
+            let in_band = |(x, y): (f64, f64)| y >= t.1 && y <= t.3 && x > f.b.0 && x < f.b.2;
+            let crossed = lines.iter().any(|d| {
+                d.curve.windows(2).any(|w| {
+                    let n = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1).ceil().max(1.0);
+                    (0..=n as usize).any(|k| {
+                        let u = k as f64 / n;
+                        in_band((
+                            w[0].0 + (w[1].0 - w[0].0) * u,
+                            w[0].1 + (w[1].1 - w[0].1) * u,
+                        ))
+                    })
+                })
+            });
+            let held =
+                |gap: f64, at_side: bool| crossed && at_side && gap <= tw + 2.0 * PAD_MOST + SLACK;
             let beside = if l > r {
                 held(l, t.0 <= f.b.0 + PAD_MOST)
             } else {

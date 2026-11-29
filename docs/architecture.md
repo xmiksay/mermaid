@@ -34,6 +34,8 @@ src/
 │   │                label sizes, layout index, RouteKey routes, label points, #404)
 │   ├── frame_loops.rs  loops from a frame back to itself (#397): nested shapes, labels
 │   │                beside them, LoopZone (the room other edges' ends skirt)
+│   ├── frame_space.rs  edge ends on a frame's sides spaced apart, off its loops,
+│   │                round a corner when a side is full (#397)
 │   ├── geometry.rs  shared edge-clip (clip_rect/circle/rhombus, clip_polyline, clip_rect_ends), polyline_midpoint, fit_edges (viewBox)
 │   ├── color.rs     readable_text_color: contrast-aware label color for filled shapes
 │   ├── label.rs     decode_label: `#…;` entity codes (markdown emphasis → markup.rs)
@@ -184,7 +186,10 @@ one holds the other, no edge label inside a frame neither of its ends
 belongs to, and for state composites: states inside exactly their
 frames, no shapes or labels overlapping and no label on a region divider
 every edge drawn with some length and none running back along its own end node;
-`frame_ends.rs` keeps every two edge ends on one frame at least 12px apart (the `r397-*` fixtures are
+`frame_ends.rs` keeps every two edge ends on one frame at least 12px apart, and
+`frame_size.rs` keeps every flowchart and state layout within 2% of its
+baseline size (`baseline-size.txt`; `r397-big-*` are nested-frame stress cases
+whose layout cut-short compound ranking spreads out) (the `r397-*` fixtures are
 reviewers' adversarial cases); `frames.rs` also keeps frames as wide as
 their contents, padding and title need, contents centred where the title
 alone widens a frame;

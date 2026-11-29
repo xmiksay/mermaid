@@ -12,7 +12,7 @@ use super::work::Work;
 /// keeping a cluster's members together beats a slightly shorter edge.
 const SPAN: i64 = 2;
 /// Moves tried per node before giving up on further gains.
-const PASSES: usize = 8;
+const PASSES: usize = 32;
 
 /// Shorten edges and frame spans by shifting tight groups of nodes; nodes in
 /// `fixed` (pinned ones) never move.

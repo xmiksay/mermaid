@@ -144,12 +144,12 @@ impl<'d> Subgraphs<'d> {
 
     /// Every loop from a subgraph back to itself: per edge, its `(far,
     /// near)` (`graph_edges::frame_loops`), and per subgraph the room past
-    /// its frame they need. `label` is an edge's label size.
+    /// its frame they need and the least length of side for their ends. `label` is an edge's label size.
     pub(super) fn loops(
         &self,
         label: impl Fn(usize) -> Option<Pt>,
         across: bool,
-    ) -> (HashMap<usize, (f64, f64)>, HashMap<usize, f64>) {
+    ) -> crate::svg::graph_edges::FrameLoopSpecs {
         let (mut each, mut room) = (HashMap::new(), HashMap::new());
         for (i, s) in self.d.subgraphs.iter().enumerate() {
             let own: Vec<usize> = (0..self.d.edges.len())
@@ -159,9 +159,9 @@ impl<'d> Subgraphs<'d> {
                 continue;
             }
             let labels: Vec<Option<Pt>> = own.iter().map(|&k| label(k)).collect();
-            let (specs, r) = crate::svg::graph_edges::frame_loops(&labels, across);
+            let (specs, r, span) = crate::svg::graph_edges::frame_loops(&labels, across);
             each.extend(own.into_iter().zip(specs));
-            room.insert(i, r);
+            room.insert(i, (r, span));
         }
         (each, room)
     }
@@ -212,11 +212,22 @@ impl<'d> Subgraphs<'d> {
         let ms = &self.members[s];
         let mut order: Vec<NodeId> = ms.iter().copied().collect();
         order.sort_unstable();
+        // A link to a subgraph nested in `s` links to its members too.
+        let inside = |id: &str, m: NodeId| match self.node(id) {
+            Some(f) => f != m && ms.contains(&f),
+            None => self
+                .index
+                .get(id)
+                .is_some_and(|&t| t != s && self.within(t, s)),
+        };
         let free = |m: NodeId| {
             !self.d.edges.iter().any(|e| {
-                let (a, b) = (self.node(&e.from), self.node(&e.to));
-                let (near, far) = if into { (b, a) } else { (a, b) };
-                near == Some(m) && far.is_some_and(|f| f != m && ms.contains(&f))
+                let (near, far) = if into {
+                    (&e.to, &e.from)
+                } else {
+                    (&e.from, &e.to)
+                };
+                self.node(near) == Some(m) && inside(far, m)
             })
         };
         order

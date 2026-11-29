@@ -1,0 +1,11 @@
+flowchart TD
+  A[in] --> O
+  O --> B[out]
+  O -->|outer loop| O
+  I -->|inner loop| I
+  subgraph O [Outer]
+    p[p] --> I
+    subgraph I [Inner]
+      q[q] --> r[r]
+    end
+  end
