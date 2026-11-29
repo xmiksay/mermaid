@@ -128,3 +128,30 @@ fn entry_point_lies_on_the_box() {
     assert_eq!(entry((5.0, -10.0), (5.0, 5.0), b), (5.0, 0.0));
     assert_eq!(entry((20.0, 5.0), (5.0, 5.0), b), (10.0, 5.0));
 }
+
+#[test]
+fn a_label_on_an_edge_to_a_cluster_lies_outside_its_frame() {
+    // 1 -> {2 -> 3 -> 4} -> 5, the cluster linked by edges to it: 0 (1 to
+    // the cluster, laid out to 2) and 3 (the cluster to 5, laid out from 4),
+    // both labelled; and 6 -> 4 into its side ranks, labelled too.
+    let mut g = graph(
+        6,
+        &[(1, 2), (2, 3), (3, 4), (4, 5), (1, 6), (6, 4)],
+        vec![cl(None, &[2, 3, 4], false)],
+    );
+    g.cluster_ends = [
+        (0, [None, Some(0)]),
+        (3, [Some(0), None]),
+        (5, [None, Some(0)]),
+    ]
+    .into();
+    g.edge_label = [(0, (30.0, 10.0)), (3, (30.0, 10.0)), (5, (30.0, 10.0))].into();
+    let l = layout_with(&g, &LayoutConfig::default()).unwrap();
+    let b = l.cluster_box[0].expect("frame");
+    for i in [0, 3, 5] {
+        let c = l.label(i).expect("label placed").center;
+        let clear =
+            c.0 + 15.0 <= b[0] || c.0 - 15.0 >= b[2] || c.1 + 5.0 <= b[1] || c.1 - 5.0 >= b[3];
+        assert!(clear, "label {i} at {c:?} outside {b:?}");
+    }
+}

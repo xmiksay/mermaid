@@ -83,12 +83,7 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         &d.edges,
         |e| subs.layout_ends(e),
         |e| {
-            // A label on an edge to a subgraph keeps the midpoint placement.
-            let plain = id_to_u32.contains_key(&e.from) && id_to_u32.contains_key(&e.to);
-            let label = e
-                .label
-                .as_ref()
-                .filter(|_| e.line != EdgeLine::Invisible && plain)?;
+            let label = e.label.as_ref().filter(|_| e.line != EdgeLine::Invisible)?;
             Some(label_size(label, theme.font_size))
         },
         matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft),

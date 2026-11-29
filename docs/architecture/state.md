@@ -83,5 +83,6 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   their lines come from, near where they would have landed, a marker and
   a margin apart, kept off the corners — and the state grows along its
   flow faces to hold them (`face_for`). An end at a composite is clipped as
-  before. A transition to or from a composite is laid out (#397) but its
-  label keeps the midpoint placement.
+  before. A transition to or from a composite is laid out (#397) and its
+  label gets a label row like any other, outside the composite (beside its
+  frame when the transition spans no rank outside it).

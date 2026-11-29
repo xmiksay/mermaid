@@ -66,11 +66,33 @@ pub(crate) fn open_rows(w: &mut Work) -> Vec<Option<usize>> {
         .filter(|&(a, b, _)| b > a)
         .collect();
     by_span.sort_by_key(|&(a, b, o)| (b - a, o));
+    let cut = super::nest::cut_ranges(w);
     for (a, b, o) in by_span {
-        let mid = a + (b - a - 1) / 2;
-        let mut near: Vec<usize> = (a..b).collect();
+        // An edge cut at a cluster's frame keeps its label outside it
+        // (#397): no gap within the cluster's ranks.
+        let inside = |g: usize| {
+            cut.get(o)
+                .into_iter()
+                .flatten()
+                .any(|&(lo, hi)| lo <= g && g < hi)
+        };
+        let mut near: Vec<usize> = (a..b).filter(|&g| !inside(g)).collect();
+        // None outside: the label goes beside the cluster instead.
+        if near.is_empty() {
+            near = (a..b).collect();
+        }
+        let Some(&first) = near.first() else {
+            continue;
+        };
+        let last = near.last().copied().unwrap_or(first);
+        let mid = (a + (b - a - 1) / 2).clamp(first, last);
         near.sort_by_key(|&g| (g.abs_diff(mid), g));
-        let g = near.iter().copied().find(|&g| row[g]).unwrap_or(mid);
+        let g = near
+            .iter()
+            .copied()
+            .find(|&g| row[g])
+            .or(near.first().copied())
+            .unwrap_or(mid);
         row[g] = true;
         gap[o] = Some(g);
     }

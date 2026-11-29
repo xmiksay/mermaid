@@ -135,17 +135,28 @@ fn insert_dummies(w: &mut Work, label_layer: &[Option<usize>]) {
         // Chain: src -> d_1 -> d_2 -> ... -> d_{span-1} -> dst, leaving out
         // the dummies inside a cluster the edge only has to reach (#397).
         // Reuse e_idx as the (src -> d_1) segment; append new edges for the rest.
+        let label_at = label_layer.get(e.original).copied().flatten();
         let ranks: Vec<(usize, Option<usize>)> = (1..span)
-            .map(|k| {
+            .filter_map(|k| {
                 let r = w.rank[src] + k;
-                let c = if w.clusters.is_empty() {
+                let mut c = if w.clusters.is_empty() {
                     None
                 } else {
                     super::nest::dummy_cluster(w, src, dst, r)
                 };
-                (r, c)
+                if !super::nest::in_cut(w, e.original, c) {
+                    return Some((r, c));
+                }
+                // A label that found no row outside the cluster it is cut
+                // at sits beside that cluster.
+                if label_at != Some(r) || w.label[e.original].is_none() {
+                    return None;
+                }
+                while let Some(k) = c.filter(|_| super::nest::in_cut(w, e.original, c)) {
+                    c = w.clusters[k].parent;
+                }
+                Some((r, c))
             })
-            .filter(|&(_, c)| !super::nest::in_cut(w, e.original, c))
             .collect();
         if ranks.is_empty() {
             continue;

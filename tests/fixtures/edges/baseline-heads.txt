@@ -92,3 +92,4 @@ d403-wide-rank.mmd	0 0
 d403-f238.mmd	0 1
 d403-z05.mmd	0 0
 d397-zones.mmd	0 0
+d397-subg-labels.mmd	0 0

@@ -203,14 +203,14 @@ its new ones added, as the scene does with markers).
 
 ## Edge labels (#404)
 
-Labels on edges to a subgraph keep the midpoint placement.
-
 Each labelled edge passes its label size to the layout, which gives it a
 label dummy in a label row (see the architecture reference); the label is
 drawn at that point (`EdgePath::pin`, shifted with the canvas) and takes no
-part in the midpoint nudging. Edges with an end at a subgraph keep the
-midpoint placement, as does a member's edge to its own subgraph (never laid
-out). A labelled edge keeps its own route
+part in the midpoint nudging. An edge to or from a subgraph gets its label
+row too (#397), outside that subgraph's ranks so the cut at its frame keeps
+it — or, when the edge spans none outside, beside the frame (see the
+architecture reference, "Clusters"). Only a member's edge to its own
+subgraph (never laid out) keeps the midpoint placement. A labelled edge keeps its own route
 (`RouteKey` with its index), so it is never `paired` with its opposite: the
 two already run through separate dummies.
 

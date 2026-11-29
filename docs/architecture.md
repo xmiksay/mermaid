@@ -168,7 +168,9 @@ owns the nodes inside its frame only when the other end lies inside it too;
 the `d403-*` fixtures are the adversarial cases), no subgraph frame is
 drawn over a node that is not its member and every member lies inside it,
 and no node overlaps another node or an edge label (`frames.rs`, strict,
-no baseline — #397; `d397-zones` is the issue diagram), no detour leaves an
+no baseline — #397; `d397-zones` is the issue diagram), no edge label
+straddles a frame's border (`d397-subg-labels`: labelled edges to and
+from subgraphs), no detour leaves an
 edge within 3px of a node it does not end on (`baseline-grazes.txt`: the
 grazes there were without detours, written with detours off, each as
 `edge:node@distance`; an edge may never come closer than that), edge labels
@@ -427,8 +429,8 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   — a plain one starts on the top face — is set to start and end there
   (`graph_edges::centre_loops`, plain loops only). The canvas holds every placed label
   (`graph_edges::label_corners`, also requirement). Edges that the layout
-  never sees (a member to its own subgraph or composite) and edges to a
-  subgraph or composite keep the midpoint placement.
+  never sees (a member to its own subgraph or composite) keep the midpoint
+  placement.
 - **Clusters (#397)** — `Graph::clusters` (parent, direct member nodes,
   frame padding `[top, bottom, left, right]` and least size in layout
   space, `transpose`/`mirror` for a local direction across the diagram's)
@@ -452,7 +454,12 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     `nest::dummy_cluster`); every rank of a cluster gets a left and right
     border dummy. An edge that only has to reach a cluster
     (`Graph::cluster_ends`, an edge to a subgraph id laid out to a member)
-    gets no dummies inside it — the renderer cuts it at the frame. Each
+    gets no dummies inside it — the renderer cuts it at the frame. Its
+    label row is picked among the gaps outside that cluster's ranks, so the
+    cut keeps the label; when the edge spans none outside (it leaves the
+    frame by a side), the label dummy is kept anyway but belongs to the
+    cluster's parent, so it sits beside the frame (`labels::open_rows`,
+    `nest::cut_ranges`). Each
     layer is sorted as a tree (`nest_order.rs`): a cluster's nodes stay
     contiguous between its borders, keyed by their mean barycenter, and
     after each sweep sibling clusters take one order on every layer (by

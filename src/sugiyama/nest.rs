@@ -86,6 +86,30 @@ pub(crate) fn in_cut(w: &Work, e: usize, c: Option<usize>) -> bool {
     ends.iter().flatten().any(|k| at.contains(k))
 }
 
+/// Per original edge, the rank range of each cluster it ends at, from its
+/// real nodes as ranked so far (empty for an edge ending at none).
+pub(crate) fn cut_ranges(w: &Work) -> Vec<Vec<(usize, usize)>> {
+    if w.clusters.is_empty() {
+        return Vec::new();
+    }
+    let mut range: Vec<Option<(usize, usize)>> = vec![None; w.clusters.len()];
+    for v in 0..w.node_count() {
+        let r = w.rank[v];
+        for c in chain(w, w.cluster_of[v]) {
+            range[c] = Some(range[c].map_or((r, r), |(a, b)| (a.min(r), b.max(r))));
+        }
+    }
+    w.cut
+        .iter()
+        .map(|ends| {
+            ends.iter()
+                .flatten()
+                .filter_map(|&c| range.get(c).copied().flatten())
+                .collect()
+        })
+        .collect()
+}
+
 /// A left and a right border dummy on every rank of every cluster.
 pub(crate) fn add_borders(w: &mut Work) {
     for c in 0..w.clusters.len() {

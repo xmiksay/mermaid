@@ -86,16 +86,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     let set = EdgeSet::new(
         &d.transitions,
         |t| comps.layout_ends(t),
-        |t| {
-            // A label on a transition to a composite keeps the midpoint
-            // placement.
-            let plain =
-                !composite_ids.contains(t.from.as_str()) && !composite_ids.contains(t.to.as_str());
-            Some(label_size(
-                t.label.as_ref().filter(|_| plain)?,
-                theme.font_size,
-            ))
-        },
+        |t| Some(label_size(t.label.as_ref()?, theme.font_size)),
         matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft),
     );
     // A note beside a state is drawn after layout: in a vertical flow its
