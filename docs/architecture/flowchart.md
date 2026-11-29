@@ -257,9 +257,12 @@ two already run through separate dummies.
   where it first reaches the frame (`clusters::cut`): that end becomes a
   point clip on the border. Where two edges are laid out on one pair of
   nodes (one of them to a subgraph), each end cut at a frame slides along
-  its border past its stand-in's far side — a start one way, an end the
-  other (`Subgraphs::slides`, `paths::slide_cut_ends`) — so the two never
-  draw over each other nor seem to start at the stand-in. A member's edge
+  its border past its stand-in's side, 20px clear of the frame's corners —
+  both ends the same way, toward the side the edge's own route bows to (its
+  label), else away from the way its stand-ins lean, so it runs beside the
+  other edge, not across it (`Subgraphs::slides`,
+  `frame_ends::slide_cut_ends`) — so the two never draw over each other
+  nor seem to start at the stand-in. A member's edge
   to its own subgraph is not laid out: it leaves its frame by the nearest
   side the title is not on (`graph_edges::side_exit`); a subgraph's edge to
   one holding it (or back) crosses the narrowest gap between their frames'

@@ -1,0 +1,26 @@
+flowchart TB
+  internet((Internet)) --> igw[Internet Gateway]
+  subgraph aws["AWS Region eu-central-1"]
+    subgraph vpc["VPC 10.0.0.0/16"]
+      igw
+      subgraph pub["Public Subnet 10.0.1.0/24"]
+        alb[Application Load Balancer]
+        nat[NAT Gateway]
+      end
+      subgraph priv["Private Subnet 10.0.2.0/24"]
+        ecs1[ECS Task A]
+        ecs2[ECS Task B]
+      end
+      subgraph dbsub["Database Subnet 10.0.3.0/24"]
+        rds[(RDS PostgreSQL Multi-AZ)]
+      end
+    end
+  end
+  igw --> alb
+  alb --> ecs1
+  alb --> ecs2
+  ecs1 --> rds
+  ecs2 --> rds
+  ecs1 -->|outbound| nat
+  ecs2 -->|outbound| nat
+  nat --> igw

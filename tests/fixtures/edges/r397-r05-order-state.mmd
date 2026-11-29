@@ -1,0 +1,22 @@
+stateDiagram-v2
+  [*] --> Created
+  Created --> PendingPayment : checkout
+  PendingPayment --> Cancelled : timeout
+  PendingPayment --> Paid : payment confirmed
+  state Fulfillment {
+    [*] --> Picking
+    Picking --> Packing : all items picked
+    Packing --> Shipped : label printed
+    Shipped --> Delivered : carrier scan
+    Picking --> Backordered : out of stock
+    Backordered --> Picking : restocked
+    state "Customer Support Hold" as Hold
+    Packing --> Hold : address issue
+    Hold --> [H] : resolved
+  }
+  Paid --> Fulfillment
+  Fulfillment --> Refunded : return approved
+  Fulfillment --> Completed : delivered
+  Cancelled --> [*]
+  Completed --> [*]
+  Refunded --> [*]

@@ -29,7 +29,7 @@ fn flowchart(src: &str) -> FlowchartDiagram {
 
 /// Per subgraph (in order), the indices of the nodes it holds, nested
 /// subgraphs' included.
-fn members(d: &FlowchartDiagram) -> Vec<Vec<usize>> {
+pub(crate) fn members(d: &FlowchartDiagram) -> Vec<Vec<usize>> {
     let index: HashMap<&str, usize> = d
         .nodes
         .iter()

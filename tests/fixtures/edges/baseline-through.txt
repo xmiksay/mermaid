@@ -81,3 +81,5 @@ r397-d06-state-loop-inout.mmd	0
 r397-d09-state-nested-loops.mmd	0
 r397-d10-lr-state-loops.mmd	0
 r397-d14-state-crowd.mmd	0
+r397-r05-order-state.mmd	0
+r397-r10-door-state.mmd	0

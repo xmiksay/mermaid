@@ -1,0 +1,17 @@
+flowchart TD
+  start([User opens login page]) --> form[Enter email and password]
+  subgraph auth["Authentication"]
+    form --> validate{Credentials valid?}
+    validate -->|no| attempts{Attempts < 5?}
+    attempts -->|yes| form
+    attempts -->|no| lock[Lock account for 15 min]
+  end
+  subgraph mfa["Two-factor verification"]
+    otp[Send one-time code] --> enter[Enter code]
+    enter --> check{Code correct?}
+    check -->|no, retry| enter
+  end
+  validate -->|yes| otp
+  check -->|yes| session[Create session cookie]
+  session --> dash([Dashboard])
+  lock --> email[Email security alert]

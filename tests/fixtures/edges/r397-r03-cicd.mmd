@@ -1,0 +1,24 @@
+flowchart LR
+  dev[Developer push] --> build
+  subgraph build["Build Stage"]
+    direction TB
+    checkout[Checkout] --> deps[Install deps] --> compile[Compile]
+  end
+  subgraph test["Test Stage"]
+    unit[Unit tests]
+    integ[Integration tests]
+    lint[Lint & format]
+  end
+  subgraph deploy["Deploy Stage"]
+    staging[Deploy to staging] --> smoke{Smoke tests pass?}
+    smoke -->|yes| prod[Deploy to production]
+    smoke -->|no| rollback[Rollback]
+  end
+  compile --> unit
+  compile --> integ
+  compile --> lint
+  unit --> staging
+  integ --> staging
+  lint --> staging
+  rollback -.->|notify| slack[Slack #deploys]
+  prod --> slack

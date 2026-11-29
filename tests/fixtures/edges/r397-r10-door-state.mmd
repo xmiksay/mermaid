@@ -1,0 +1,18 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Idle
+  Idle --> Connecting : connect()
+  state Connecting {
+    [*] --> Resolving
+    Resolving --> Handshake : DNS ok
+    Handshake --> Handshake : retry
+  }
+  Connecting --> Connected : handshake ok
+  Connecting --> Idle : give up after 3 tries
+  state Connected {
+    [*] --> Active
+    Active --> Paused : pause()
+    Paused --> Active : resume()
+  }
+  Connected --> Connected : heartbeat
+  Connected --> Idle : disconnect

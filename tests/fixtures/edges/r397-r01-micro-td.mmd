@@ -1,0 +1,31 @@
+flowchart TD
+  user([Web / Mobile Clients]) --> cdn[CloudFront CDN]
+  cdn --> gw
+  subgraph edge["Edge Zone"]
+    gw[API Gateway] --> auth[Auth Service]
+  end
+  subgraph core["Core Services"]
+    orders[Order Service]
+    catalog[Catalog Service]
+    payments[Payment Service]
+    orders -->|reserve stock| catalog
+    orders -->|charge| payments
+  end
+  subgraph data["Data Layer"]
+    pg[(Orders DB<br/>PostgreSQL)]
+    redis[(Redis Cache)]
+    kafka[[Kafka Event Bus]]
+  end
+  subgraph ext["External Providers"]
+    stripe[Stripe API]
+    mail[SendGrid]
+  end
+  gw -->|/orders| orders
+  gw -->|/catalog| catalog
+  auth --> redis
+  orders --> pg
+  orders -->|OrderPlaced| kafka
+  catalog --> redis
+  payments -->|HTTPS| stripe
+  kafka --> notify[Notification Worker]
+  notify --> mail

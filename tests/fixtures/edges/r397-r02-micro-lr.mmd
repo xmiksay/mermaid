@@ -1,0 +1,24 @@
+flowchart LR
+  client[Browser] --> lb[Load Balancer]
+  subgraph public["Public Subnet — DMZ"]
+    lb --> web1[Web Frontend 1]
+    lb --> web2[Web Frontend 2]
+  end
+  subgraph app["Application Tier"]
+    api[REST API]
+    worker[Background Worker]
+  end
+  subgraph storage["Persistence"]
+    db[(Primary DB)]
+    replica[(Read Replica)]
+    s3[(Object Storage)]
+  end
+  web1 --> api
+  web2 --> api
+  api --> db
+  api -.->|reads| replica
+  db -. replication .-> replica
+  api -->|enqueue job| worker
+  worker --> s3
+  worker --> db
+  app -->|metrics| mon[Prometheus]
