@@ -60,3 +60,49 @@ fn a_node_moves_its_frame_only_as_far_as_its_neighbours_allow() {
         assert!(lo - 10.0 - 5.0 >= left + 40.0 - 1e-9);
     }
 }
+
+#[test]
+fn contradicting_orders_still_keep_nodes_apart() {
+    // Two sibling clusters, each with a node on two layers; the second
+    // layer lists them the other way round, which no frame placement can
+    // satisfy: the fallback still keeps every layer's nodes apart.
+    let nodes: Vec<NodeId> = (1..=4).collect();
+    let cl = |nodes: Vec<NodeId>| Cluster {
+        nodes,
+        ..Cluster::default()
+    };
+    let g = Graph {
+        node_size: nodes.iter().map(|&n| (n, (20.0, 10.0))).collect(),
+        nodes,
+        edges: vec![(1, 2), (3, 4)],
+        clusters: vec![cl(vec![1, 2]), cl(vec![3, 4])],
+        ..Graph::default()
+    };
+    let mut w = Work::from_input(&g).unwrap();
+    super::super::nest::sanitize(&mut w);
+    cycle::remove(&mut w);
+    layer::assign_pinned(&mut w, &[], &[], false);
+    order::minimize_crossings(&mut w, 24, false);
+    let l = w.layers.len() - 1;
+    w.layers[l].reverse();
+    for (i, &v) in w.layers[l].clone().iter().enumerate() {
+        w.pos[v] = i;
+    }
+    let mut x = vec![0.0; w.node_count()];
+    assert!(
+        Fences::legalize(&w, &mut x, 40.0).is_none(),
+        "orders contradict"
+    );
+    super::super::coord::assign(&mut w, &super::super::LayoutConfig::default());
+    for layer in &w.layers {
+        let mut real: Vec<usize> = layer
+            .iter()
+            .copied()
+            .filter(|&v| w.border[v].is_none())
+            .collect();
+        real.sort_by(|&a, &b| w.x[a].total_cmp(&w.x[b]));
+        for p in real.windows(2) {
+            assert!(w.x[p[1]] - w.x[p[0]] >= 20.0 - 1e-9, "nodes overlap");
+        }
+    }
+}
