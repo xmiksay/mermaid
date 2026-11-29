@@ -179,3 +179,14 @@ state/07-quoted-state-aliasing	505 576
 state/08-notes-and-bare-id	1040 476
 state/09-click-and-classdef-styling	165 476
 state/10-direction-transpose	1252 138
+r397-r01-micro-td.mmd	1168 1030
+r397-r02-micro-lr.mmd	1704 392
+r397-r03-cicd.mmd	1790 410
+r397-r04-vpc.mmd	1041 820
+r397-r05-order-state.mmd	546 1368
+r397-r06-login.mmd	709 1108
+r397-r07-datapipe.mmd	1553 410
+r397-r08-c4.mmd	1322 810
+r397-r09-k8s.mmd	904 880
+r397-r10-door-state.mmd	1482 276
+r397-r11-subgraph-edges.mmd	507 506

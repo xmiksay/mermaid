@@ -179,3 +179,14 @@ r397-d11-sibling-loops.mmd	0,0
 r397-d12-crowd-loops.mmd	0,0
 r397-d13-out-loops.mmd	0,0
 r397-d14-state-crowd.mmd	0,0
+r397-r01-micro-td.mmd	0,0
+r397-r02-micro-lr.mmd	0,0
+r397-r03-cicd.mmd	1,0
+r397-r04-vpc.mmd	0,0
+r397-r05-order-state.mmd	0,0
+r397-r06-login.mmd	0,0
+r397-r07-datapipe.mmd	0,0
+r397-r08-c4.mmd	0,1
+r397-r09-k8s.mmd	0,0
+r397-r10-door-state.mmd	0,0
+r397-r11-subgraph-edges.mmd	0,0

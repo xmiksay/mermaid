@@ -1,0 +1,24 @@
+flowchart LR
+  subgraph ingest["Ingestion"]
+    direction TB
+    k[Kafka topics] --> conn[Kafka Connect]
+    api[Partner REST feeds] --> conn
+  end
+  subgraph lake["Raw Data Lake (S3, Parquet)"]
+    bronze[(bronze)]
+  end
+  subgraph transform["Transformation — dbt on Spark"]
+    direction TB
+    clean[Clean & dedupe] --> enrich[Enrich with dimensions]
+    enrich --> agg[Daily aggregates]
+  end
+  subgraph serve["Serving"]
+    wh[(Snowflake warehouse)]
+    bi[Looker dashboards]
+    ml[Feature store]
+  end
+  conn --> bronze
+  bronze --> clean
+  agg --> wh
+  enrich --> ml
+  wh --> bi

@@ -8,8 +8,12 @@ use super::route::{EdgeIn, Pt};
 use crate::svg::frame_space::{point, settle, End};
 use crate::svg::graph_edges::LoopZone;
 
+/// How far a slid end (where its head is) keeps from its frame's corners;
+/// a start keeps 8px.
+const SLID_CORNER: f64 = 20.0;
+
 /// Slide each end cut at a frame (a point clip on its border) along that
-/// border by `by`, kept 8px inside its corners.
+/// border by `by`, kept inside its corners.
 pub(super) fn slide_cut_ends(
     geom: &mut super::edges::EdgeGeometry,
     by: [f64; 2],
@@ -27,10 +31,11 @@ pub(super) fn slide_cut_ends(
         }
         let p = clip.center;
         let on_flat = (p.1 - y0).abs() < 1e-6 || (p.1 - y1).abs() < 1e-6;
+        let m = if which == 1 { SLID_CORNER } else { 8.0 };
         let q = if on_flat {
-            ((p.0 + d).clamp(x0 + 8.0, (x1 - 8.0).max(x0 + 8.0)), p.1)
+            ((p.0 + d).clamp(x0 + m, (x1 - m).max(x0 + m)), p.1)
         } else {
-            (p.0, (p.1 + d).clamp(y0 + 8.0, (y1 - 8.0).max(y0 + 8.0)))
+            (p.0, (p.1 + d).clamp(y0 + m, (y1 - m).max(y0 + m)))
         };
         clip.center = q;
         let pts = &mut geom.2;

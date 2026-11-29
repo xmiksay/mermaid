@@ -186,7 +186,8 @@ one holds the other, no edge label inside a frame neither of its ends
 belongs to, and for state composites: states inside exactly their
 frames, no shapes or labels overlapping and no label on a region divider
 every edge drawn with some length and none running back along its own end node;
-`frame_ends.rs` keeps every two edge ends on one frame at least 12px apart, and
+`frame_ends.rs` keeps every two edge ends on one frame at least 12px apart and
+no subgraph edge crossing the edge laid out on its stand-ins' pair, and
 `frame_size.rs` keeps every flowchart and state layout within 2% of its
 baseline size (`baseline-size.txt`; `r397-big-*` are nested-frame stress cases
 whose layout cut-short compound ranking spreads out) (the `r397-*` fixtures are

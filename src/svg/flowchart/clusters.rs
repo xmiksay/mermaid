@@ -144,7 +144,8 @@ impl<'d> Subgraphs<'d> {
 
     /// Every loop from a subgraph back to itself: per edge, its `(far,
     /// near)` (`graph_edges::frame_loops`), and per subgraph the room past
-    /// its frame they need and the least length of side for their ends. `label` is an edge's label size.
+    /// its frame they need and the least length of side for their ends.
+    /// `label` is an edge's label size.
     pub(super) fn loops(
         &self,
         label: impl Fn(usize) -> Option<Pt>,
@@ -263,41 +264,6 @@ impl<'d> Subgraphs<'d> {
             .collect()
     }
 
-    /// Per edge, how far to slide its ends cut at a frame along the border:
-    /// two edges laid out on one pair of nodes (one or both to a subgraph)
-    /// would draw over each other, so a start cut at a frame moves past its
-    /// stand-in's far side one way, an end the other way (#397).
-    pub(super) fn slides(&self, sizes: &[(f64, f64)], across: bool) -> Vec<[f64; 2]> {
-        let ends: Vec<Option<(NodeId, NodeId)>> =
-            self.d.edges.iter().map(|e| self.layout_ends(e)).collect();
-        let mut count: HashMap<(NodeId, NodeId), usize> = HashMap::new();
-        for &(u, v) in ends.iter().flatten() {
-            *count.entry((u.min(v), u.max(v))).or_default() += 1;
-        }
-        let half = |n: NodeId| {
-            let s = sizes.get(n as usize).copied().unwrap_or_default();
-            (if across { s.1 } else { s.0 }) / 2.0 + 12.0
-        };
-        self.d
-            .edges
-            .iter()
-            .zip(&ends)
-            .map(|(e, uv)| {
-                let Some(&(u, v)) = uv.as_ref() else {
-                    return [0.0; 2];
-                };
-                if count.get(&(u.min(v), u.max(v))).copied().unwrap_or(0) < 2 {
-                    return [0.0; 2];
-                }
-                let frame = |id: &str| !self.ids.contains_key(id);
-                [
-                    if frame(&e.from) { half(u) } else { 0.0 },
-                    if frame(&e.to) { -half(v) } else { 0.0 },
-                ]
-            })
-            .collect()
-    }
-
     /// The ends edge `e` is laid out between, an end naming a subgraph
     /// standing in for one of its nodes; `None` when it is not laid out (an
     /// end inside the subgraph the other names).
@@ -383,5 +349,6 @@ pub(super) fn clip_box(f: &EndClip) -> [f64; 4] {
     ]
 }
 
+mod slides;
 #[cfg(test)]
 mod tests;

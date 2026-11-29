@@ -1,0 +1,17 @@
+flowchart TD
+  subgraph frontend["Frontend"]
+    ui[React SPA]
+  end
+  subgraph backend["Backend services"]
+    svc1[Users API]
+    svc2[Billing API]
+  end
+  subgraph infra["Shared infrastructure"]
+    mq[RabbitMQ]
+    cache[Memcached]
+  end
+  frontend -->|REST over HTTPS| backend
+  backend -->|publishes events| infra
+  backend -->|health checks| backend
+  svc2 --> mq
+  ui --> svc1

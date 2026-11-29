@@ -90,7 +90,11 @@ impl Ctx<'_> {
             })
             .collect();
         let across = matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft);
-        let slides = self.subs.slides(self.node_sizes, across);
+        let bow = |k: usize| {
+            let (_, at) = routes.get(k).copied().flatten()?;
+            at.map(|p| if across { p.1 } else { p.0 })
+        };
+        let slides = self.subs.slides(&pos, self.node_sizes, across, bow);
         let geo = Geo {
             id_to_u32: self.id_to_u32,
             node_sizes: self.node_sizes,

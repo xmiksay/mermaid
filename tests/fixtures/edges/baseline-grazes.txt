@@ -144,3 +144,12 @@ r397-d08-short-frame-loops.mmd	-
 r397-d11-sibling-loops.mmd	-
 r397-d12-crowd-loops.mmd	-
 r397-d13-out-loops.mmd	-
+r397-r01-micro-td.mmd	-
+r397-r02-micro-lr.mmd	-
+r397-r03-cicd.mmd	-
+r397-r04-vpc.mmd	-
+r397-r06-login.mmd	-
+r397-r07-datapipe.mmd	-
+r397-r08-c4.mmd	-
+r397-r09-k8s.mmd	-
+r397-r11-subgraph-edges.mmd	-

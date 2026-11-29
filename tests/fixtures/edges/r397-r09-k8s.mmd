@@ -1,0 +1,24 @@
+flowchart TB
+  users[Users] --> ingress
+  subgraph cluster["Kubernetes cluster (prod)"]
+    ingress[NGINX Ingress Controller]
+    subgraph ns_front["namespace: frontend"]
+      fe[frontend Deployment<br/>3 replicas]
+    end
+    subgraph ns_back["namespace: backend"]
+      apisvc[api Service] --> apipod[api Deployment]
+      jobs[CronJob: nightly-report]
+    end
+    subgraph ns_obs["namespace: monitoring"]
+      prom[Prometheus] --> graf[Grafana]
+      alert[Alertmanager]
+    end
+    ingress --> fe
+    fe --> apisvc
+    prom -.->|scrape| apipod
+    prom -.->|scrape| fe
+    prom --> alert
+  end
+  apipod --> rds[(Managed PostgreSQL)]
+  jobs --> rds
+  alert -->|page| pd[PagerDuty]
