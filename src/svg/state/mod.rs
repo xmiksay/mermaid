@@ -12,6 +12,8 @@ use super::graph_edges::{label_corners, label_size, EdgeSet};
 use super::interact::{close_click, open_click};
 use super::theme::Theme;
 
+mod cluster;
+use cluster::Composites;
 mod composite;
 use composite::*;
 mod edges;
@@ -72,23 +74,28 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         .map(|(i, s)| (s.id.clone(), i as NodeId))
         .collect();
 
-    // Composite states are drawn as cluster frames around their members, not as
-    // standalone nodes; external transitions clip to the frame the way flowchart
-    // subgraphs do. So they are excluded from the layout graph.
+    // Composite states are layout clusters (#397), not nodes: their frames
+    // hold their states and no other; a transition to one is laid out to a
+    // state inside and cut at the frame, the way flowchart subgraphs do.
     let composite_ids: HashSet<&str> = d.composites.iter().map(|c| c.id.as_str()).collect();
+    let comps = Composites::new(d, &id_to_u32);
 
     let nodes: Vec<NodeId> = (0..d.states.len() as NodeId)
         .filter(|&u| !composite_ids.contains(d.states[u as usize].id.as_str()))
         .collect();
     let set = EdgeSet::new(
         &d.transitions,
+        |t| comps.layout_ends(t),
         |t| {
-            if composite_ids.contains(t.from.as_str()) || composite_ids.contains(t.to.as_str()) {
-                return None;
-            }
-            Some((*id_to_u32.get(&t.from)?, *id_to_u32.get(&t.to)?))
+            // A label on a transition to a composite keeps the midpoint
+            // placement.
+            let plain =
+                !composite_ids.contains(t.from.as_str()) && !composite_ids.contains(t.to.as_str());
+            Some(label_size(
+                t.label.as_ref().filter(|_| plain)?,
+                theme.font_size,
+            ))
         },
-        |t| Some(label_size(t.label.as_ref()?, theme.font_size)),
         matches!(dir, FlowDirection::LeftRight | FlowDirection::RightLeft),
     );
     // A note beside a state is drawn after layout: in a vertical flow its
@@ -116,12 +123,29 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         })
         .collect();
 
+    let (p, t) = (FRAME_PAD, FRAME_PAD + FRAME_HEADER);
+    let pad = match dir {
+        FlowDirection::TopDown => [t, p, p, p],
+        FlowDirection::BottomTop => [p, t, p, p],
+        FlowDirection::LeftRight | FlowDirection::RightLeft => [p, p, t, p],
+    };
+    let mut edges = set.edges.clone();
+    edges.extend(comps.stacking());
     let g = Graph {
         nodes,
-        edges: set.edges.clone(),
+        edges,
         node_size: node_size_su,
         edge_label: set.labels.clone(),
-        ..Graph::default()
+        clusters: comps.clusters(pad, |k| {
+            // The bold title fits across the frame.
+            let w = title_width(d, k) + 2.0 * FRAME_PAD;
+            if across {
+                (0.0, w)
+            } else {
+                (w, 0.0)
+            }
+        }),
+        cluster_ends: comps.cluster_ends(&set.index),
     };
     let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
     let raw_h = layout.height;
@@ -136,27 +160,29 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         (tx + CANVAS_PAD, ty + CANVAS_PAD)
     };
 
-    // Screen-space positions for laid-out (non-composite) states.
+    // Screen-space positions for laid-out (non-composite) states, and every
+    // cluster's frame: the composites', then their regions'.
     let mut pos: HashMap<NodeId, (f64, f64)> = layout
         .node_pos
         .iter()
         .map(|(&u, &p)| (u, transform(p)))
         .collect();
-
-    // Stack the parallel regions of multi-region composites into disjoint
-    // vertical bands; record how far each moved so routed edges follow.
-    let orig_pos = pos.clone();
-    let mut dividers = stack_regions(d, &id_to_u32, &sizes, &mut pos);
-    let node_offset: HashMap<NodeId, (f64, f64)> = pos
+    let frames: Vec<Option<(f64, f64, f64, f64)>> = layout
+        .cluster_box
         .iter()
-        .filter_map(|(&u, &(x, y))| {
-            let (ox, oy) = orig_pos[&u];
-            let off = (x - ox, y - oy);
-            (off.0 != 0.0 || off.1 != 0.0).then_some((u, off))
+        .map(|b| {
+            let b = (*b)?;
+            let (p, q) = (transform((b[0], b[1])), transform((b[2], b[3])));
+            Some((p.0.min(q.0), p.1.min(q.1), p.0.max(q.0), p.1.max(q.1)))
         })
         .collect();
-
-    let mut boxes = compute_composite_boxes(d, &id_to_u32, &pos, &sizes);
+    let mut dividers = comps.dividers(&frames, !across);
+    let mut boxes: HashMap<String, (f64, f64, f64, f64)> = d
+        .composites
+        .iter()
+        .zip(&frames)
+        .filter_map(|(c, b)| Some((c.id.clone(), (*b)?)))
+        .collect();
 
     // Note boxes are text-measured (width depends on content), so their real
     // extent has to be computed up front — same two-pass "measure, then size"
@@ -189,16 +215,10 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         max_x = max_x.max(bx1);
         max_y = max_y.max(by1);
     }
-    // Routed polylines follow their region's stacking offset (both ends
-    // share a region, hence one offset).
     let mut routed: HashMap<RouteKey, Vec<(f64, f64)>> = set
         .routes(&layout, transform)
         .into_iter()
         .filter(|(_, p)| p.len() >= 2)
-        .map(|(key, p)| {
-            let (ox, oy) = node_offset.get(&key.0).copied().unwrap_or((0.0, 0.0));
-            (key, p.into_iter().map(|(x, y)| (x + ox, y + oy)).collect())
-        })
         .collect();
     let keys: Vec<Option<RouteKey>> = (0..d.transitions.len())
         .map(|k| set.key(&layout, k))
@@ -259,10 +279,8 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
             b.2 += shift_x;
             b.3 += shift_y;
         }
-        for ys in dividers.values_mut() {
-            for y in ys {
-                *y += shift_y;
-            }
+        for (across, at) in dividers.values_mut().flatten() {
+            *at += if *across { shift_y } else { shift_x };
         }
     }
 
@@ -324,4 +342,19 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
 
 fn define_marker(svg: &mut SvgBuilder, theme: &Theme) {
     svg.def_arrow_marker("state-arrow", &theme.flow_edge_stroke, 10, 10);
+}
+
+/// The width of composite `k`'s bold title.
+fn title_width(d: &StateDiagram, k: usize) -> f64 {
+    let Some(c) = d.composites.get(k) else {
+        return 0.0;
+    };
+    let label = d
+        .states
+        .iter()
+        .find(|s| s.id == c.id)
+        .map(|s| s.label.as_str())
+        .filter(|l| !l.is_empty())
+        .unwrap_or(c.id.as_str());
+    super::metrics::text_width(label, CHAR_W, 12.0)
 }

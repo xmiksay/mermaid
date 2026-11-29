@@ -48,7 +48,7 @@ er-rl.mmd	0,0
 er.mmd	0,0
 f1.mmd	0,0
 f2.mmd	0,0
-f3.mmd	1,5
+f3.mmd	0,0
 fan.mmd	0,0
 fanin-narrow.mmd	0,0
 faninout.mmd	0,0
@@ -111,7 +111,7 @@ st.mmd	0,0
 state-loop.mmd	0,0
 state-loops2.mmd	0,0
 state.mmd	0,0
-statenest.mmd	3,4
+statenest.mmd	1,0
 states.mmd	0,0
 sub-back.mmd	0,0
 sub.mmd	0,0
@@ -139,14 +139,14 @@ flowchart/11-direction-aliases-and-local-direction	0,0
 flowchart/12-long-labels-and-quoted-text	0,0
 flowchart/13-semicolons-and-inline-edge-labels	0,0
 state/02-basic-transitions	0,0
-state/03-composite-nested-state	2,0
+state/03-composite-nested-state	0,0
 state/04-parallel-regions	0,0
 state/05-choice-fork-join	0,0
-state/06-history-shallow-and-deep	7,3
+state/06-history-shallow-and-deep	3,2
 state/07-quoted-state-aliasing	0,0
 state/08-notes-and-bare-id	0,0
 state/09-click-and-classdef-styling	0,0
-state/10-direction-transpose	2,0
+state/10-direction-transpose	0,0
 class/02-basic-inheritance	0,0
 class/03-namespaces-nested	0,0
 class/04-relation-kinds-gallery	0,0

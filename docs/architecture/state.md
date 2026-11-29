@@ -5,39 +5,43 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
 
 - State `state X { ... }` is stored in `composites`; parallel regions are
   separated by `--`. Composites are **clusters, not nodes** (like flowchart
-  subgraphs): the composite id is excluded from the sugiyama graph, and
-  `compute_composite_boxes` (`src/svg/state/composite.rs`) computes each
-  frame box **bottom-up**: a composite's box comes from its own immediate
-  region members, and a member that is itself a nested composite contributes
-  its own already-computed frame box wholesale rather than being flattened
-  through to its descendant leaf states — so each nesting level reserves its
-  own title-band headroom instead of an ancestor's box swallowing it. Members
-  lay out inside a solid purple-bordered rounded frame with a filled lavender
-  title band (theme `flow_node_stroke`/`flow_node_fill`) and a divider under the
-  title, matching upstream, and an external transition naming the composite id
-  clips to the frame box via `endpoint_clip` (a `StateEndClip` with
-  `kind: None` → rect clip). The box reserves `FRAME_HEADER` of headroom above
-  its members for the title; because that top edge can fall above the topmost
-  laid-out node, `render` measures the min corner of every node, frame box,
-  **and note box** (note extents are text-measured up front, same
+  subgraphs): the composite id is excluded from the sugiyama graph and each
+  composite is a layout cluster (#397, `src/svg/state/cluster.rs`,
+  `Composites`), so its frame holds its states — nested composites'
+  included — and no other state: the same compound layout as flowchart
+  subgraphs (a composite no transition crosses is laid out on its own and
+  placed as one block). The padding reserves `FRAME_HEADER` above the
+  members for the title on the screen's top side (mapped into layout space
+  per direction), `FRAME_PAD` elsewhere, and a least width for the bold
+  title; `Layout::cluster_box` gives every frame. Members lay out inside a
+  solid purple-bordered rounded frame with a filled lavender title band
+  (theme `flow_node_stroke`/`flow_node_fill`) and a divider under the
+  title, matching upstream. A transition naming the composite id is laid
+  out to a state inside it (the first no other member enters, or — leaving
+  it — leaves; flagged in `Graph::cluster_ends`) and cut where it reaches
+  the frame (`graph_edges::cut_at_box`), a point clip on the border; one
+  between a member and its own composite (or nested composites) is not laid
+  out and runs straight, clipped to the frame box (`endpoint_clip`,
+  `kind: None`). The renderer measures the min corner of every node, frame
+  box, **and note box** (note extents are text-measured up front, same
   measure-then-shift pass) and shifts the whole drawing (`pos`/`boxes`/
   `dividers`, plus routed edge points) back into a positive `CANVAS_PAD`
   margin so the title band and notes are never clipped by the viewBox edges
   (issues #242, #367). Each transition's drawn curve (`transition_line`,
   shared with the drawing; self-loops included) then goes through
-  `geometry::fit_edges`, which shifts further /
-  grows the canvas only where an edge would leave it (#402). Synthesized `__start_N`/`__end_N`/`__hist_N` ids are
-  registered in `existing` by `push_pseudo` so region-tracking counts them as
-  members and their circles render inside the frame. Pseudo-state (start/end/
-  fork/join) fills use `theme.fg` so they stay visible on the dark theme.
-  Parallel regions (`--`) are disconnected components that the shared sugiyama
-  layout would otherwise interleave, so `stack_regions` (`svg/state/composite.rs`)
-  post-processes `pos`: it left-aligns each region and translates it into its own
-  vertical band below the previous one, returning the y of each dashed divider
-  (`stroke-dasharray="3 3"`) drawn between adjacent regions in `draw_composites`.
-  Every node in a region shares one stacking offset, so `render` shifts each
-  routed edge's polyline by its from-node's `node_offset` to keep edges tracking
-  the moved states.
+  `geometry::fit_edges`, which shifts further / grows the canvas only where
+  an edge would leave it (#402). Synthesized `__start_N`/`__end_N`/`__hist_N`
+  ids are registered in `existing` by `push_pseudo` so region-tracking
+  counts them as members and their circles render inside the frame.
+  Pseudo-state (start/end/fork/join) fills use `theme.fg` so they stay
+  visible on the dark theme. **Parallel regions** (`--`) are clusters of
+  their own inside the composite (padded half a `REGION_GAP`, never drawn),
+  stacked along the flow by layout-only edges from each region's last
+  states to the next region's first (`Composites::stacking`: the states
+  nothing in the region follows / precedes, or all of a region that is one
+  cycle); a dashed divider (`stroke-dasharray="3 3"`) is drawn half-way
+  between two neighbouring regions' frames, across the composite (down it
+  in an `LR`/`RL` diagram).
 - State aliasing `state "description" as X` binds `X`'s display label to the
   quoted text (`parse_quoted_as` in `parse_state_decl`), so the id stays clean
   and a later transition referencing `X` reuses the same state — no phantom box
@@ -79,7 +83,5 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   their lines come from, near where they would have landed, a marker and
   a margin apart, kept off the corners — and the state grows along its
   flow faces to hold them (`face_for`). An end at a composite is clipped as
-  before. A transition to or
-  from a composite is not laid out, so its label keeps the midpoint
-  placement (and can still land on a frame or a state beside it) — laying
-  those out is #397.
+  before. A transition to or from a composite is laid out (#397) but its
+  label keeps the midpoint placement.
