@@ -185,15 +185,53 @@ pub(super) fn nested_exit(inner: [f64; 4], outer: [f64; 4]) -> Option<(Pt, Pt)> 
     .map(|(_, q)| q)
 }
 
-/// A loop from a frame (`[x0, y0, x1, y1]`) back to itself (#397): out of
-/// its right side above the middle, round and back in below it.
-pub(super) fn frame_loop(b: [f64; 4]) -> Vec<Pt> {
+/// Loops from one frame back to itself (#397), innermost first, each with
+/// its label's size if labelled: how far out each runs past the frame's
+/// side and how far its ends sit from the side's middle (`(far, near)`),
+/// nested so none crosses another and each label clears the loop inside
+/// it; and the room they all need past the side. `across` puts them below
+/// the frame (a sideways flow) instead of right of it.
+pub(super) fn frame_loops(labels: &[Option<Pt>], across: bool) -> (Vec<(f64, f64)>, f64) {
+    let ext = |l: &Option<Pt>| l.map_or(0.0, |(w, h)| if across { h } else { w });
+    let mut out = Vec::with_capacity(labels.len());
+    let mut last: Option<(f64, f64)> = None;
+    for (k, l) in labels.iter().enumerate() {
+        let e = ext(l);
+        let far = match last {
+            None => (e / 2.0 + 10.0).max(32.0),
+            Some((f, pe)) => (f + 20.0).max(f + pe / 2.0 + e / 2.0 + 8.0),
+        };
+        out.push((far, 12.0 + 10.0 * k as f64));
+        last = Some((far, e));
+    }
+    let room = last.map_or(0.0, |(f, e)| f + e / 2.0 + 8.0);
+    (out, room)
+}
+
+/// One loop from a frame (`[x0, y0, x1, y1]`) back to itself: out of its
+/// right side (below it when `across`) `near` above the middle, `far` out
+/// and back in `near` below.
+pub(super) fn frame_loop(b: [f64; 4], (far, near): (f64, f64), across: bool) -> Vec<Pt> {
+    if across {
+        let (y, cx) = (b[3], (b[0] + b[2]) / 2.0);
+        let near = near.min(((b[2] - b[0]) / 2.0 - 8.0).max(0.0));
+        return vec![
+            (cx - near, y),
+            (cx - near - 12.0, y + far / 2.0),
+            (cx - near - 12.0, y + far),
+            (cx + near + 12.0, y + far),
+            (cx + near + 12.0, y + far / 2.0),
+            (cx + near, y),
+        ];
+    }
     let (x, cy) = (b[2], (b[1] + b[3]) / 2.0);
-    let (near, far) = (12.0_f64.min((b[3] - b[1]) / 4.0), 40.0);
+    let near = near.min(((b[3] - b[1]) / 2.0 - 8.0).max(0.0));
     vec![
         (x, cy - near),
+        (x + far / 2.0, cy - near - 12.0),
         (x + far, cy - near - 12.0),
         (x + far, cy + near + 12.0),
+        (x + far / 2.0, cy + near + 12.0),
         (x, cy + near),
     ]
 }

@@ -21,6 +21,8 @@ mod flow_nodes;
 mod frames;
 #[path = "integration/frames_more.rs"]
 mod frames_more;
+#[path = "integration/frames_state.rs"]
+mod frames_state;
 #[path = "integration/nest_perf.rs"]
 mod nest_perf;
 #[path = "integration/svg_read.rs"]

@@ -1,0 +1,12 @@
+stateDiagram-v2
+  state P {
+    p1 --> p2
+  }
+  state Q {
+    q1 --> q2
+    q2 --> q1
+  }
+  P --> P
+  Q --> Q : poll
+  P --> Q
+  Q --> P : back

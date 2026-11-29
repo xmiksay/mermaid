@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::parse::ast::Style;
 
+#[derive(Clone)]
 pub(crate) struct ResolvedStyle {
     pub fill: Option<String>,
     pub stroke: Option<String>,

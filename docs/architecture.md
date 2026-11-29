@@ -48,7 +48,11 @@ src/
 │   │                flowchart/ edge geometry: route.rs (control points), approach.rs
 │   │                (approach points, staggered fan bends), slots.rs (face slots),
 │   │                round.rs (round ends), detour/ (steers edges around nodes they cross, #403:
-│   │                search, cands, room, body, scene, index, lines)
+│   │                search, cands, room, body, scene, index, lines); subgraphs (#397):
+│   │                clusters.rs (subgraphs as layout clusters, edges to a subgraph, frame
+│   │                loops), pass.rs (one layout + routing pass, run again for title room),
+│   │                paths.rs (every edge's geometry, frame-end slides and spreading),
+│   │                titles.rs (titles clear of edges, room for them)
 │   └── {pie,er,gantt,journey,sankey,quadrant,xychart,radar,packet,
 │        mindmap,gitgraph,requirement,architecture,kanban,treemap}.rs
 ├── sugiyama/        layered graph layout (private)
@@ -64,7 +68,8 @@ src/
 │   ├── nest.rs      compound clusters: rank ranges, dummy membership, border dummies,
 │   │                frame room between ranks, frame boxes (#397)
 │   ├── nest_order.rs  tree-sorted layers: members contiguous, one sibling order (#397)
-│   ├── fence.rs     coordinates that keep every frame clear of non-members (#397)
+│   ├── fence.rs     coordinates that keep every frame clear of non-members (#397);
+│   │                fence/pack.rs closes wide gaps in a frame, packs layers as a fallback
 │   ├── balance.rs   compound ranking: shorten edges + frame spans (#397)
 │   ├── tests.rs
 │   └── {cycle,layer,order,coord,route,work}.rs
@@ -170,12 +175,12 @@ drawn over a node that is not its member and every member lies inside it,
 and no node overlaps another node or an edge label (`frames.rs`, strict,
 no baseline — #397; `d397-zones` is the issue diagram), no edge label
 straddles a frame's border (`d397-subg-labels`: labelled edges to and
-from subgraphs); `frames_more.rs` adds, over flowchart and state alike,
+from subgraphs); `frames_more.rs` (state ones in `frames_state.rs`) adds, over flowchart and state alike,
 no edge through a frame's title text, no two frames overlapping unless
 one holds the other, no edge label inside a frame neither of its ends
 belongs to, and for state composites: states inside exactly their
 frames, no shapes or labels overlapping and no label on a region divider
-and every edge drawn with some length (the `r397-*` fixtures are
+every edge drawn with some length and none running back along its own end node (the `r397-*` fixtures are
 reviewers' adversarial cases); `frames.rs` also keeps frames as wide as
 their contents, padding and title need, contents centred where the title
 alone widens a frame;
@@ -488,8 +493,11 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     moved node shifts its frame's side incrementally, so the cost stays
     linear in the nesting depth); a final
     longest-path pass over the layers' separation constraints (a frame
-    narrower than its least width first gets half the difference as extra
-    padding either side, so its contents end up centred) — after
+    narrower than its least width first gets the difference as extra
+    padding, half either side so its contents end up centred, or all on
+    the side `Cluster::lean` names; set from the padding as given, so it can
+    run again; `Cluster::margin` keeps room clear past a frame's right side
+    for its loops to itself, a block's node holding it too) — after
     closing any gap wider than two node gaps between neighbours of one
     cluster in a layer, so far-off neighbours cannot stretch a frame round
     empty space — (borders as

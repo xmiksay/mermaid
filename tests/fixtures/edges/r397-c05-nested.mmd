@@ -1,0 +1,13 @@
+flowchart TD
+  in[Ingress] --> a1
+  subgraph outer[Outer platform boundary with a long name]
+    subgraph mid[Middle tier services and adapters]
+      subgraph inner[Innermost core domain logic]
+        a1[Core] --> a2[Rules]
+      end
+      a2 --> m1[Adapter]
+    end
+    m1 --> o1[Gateway]
+  end
+  o1 --> out[Egress]
+  in --> o1

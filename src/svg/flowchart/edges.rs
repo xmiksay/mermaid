@@ -92,7 +92,7 @@ pub(super) fn resolve_edge_geometry(
                 use super::clusters::clip_box;
                 let (a, b) = (clip_box(&start), clip_box(&end));
                 if a == b {
-                    let pts = frame_loop(a);
+                    let pts = frame_loop(a, (32.0, 12.0), false);
                     if let (Some(&p), Some(&q)) = (pts.first(), pts.last()) {
                         return Some((point(p), point(q), pts));
                     }

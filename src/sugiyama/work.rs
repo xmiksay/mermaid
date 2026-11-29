@@ -85,6 +85,12 @@ pub(crate) struct Frame {
     pub x: (f64, f64),
     /// The least frame size `(w, h)`.
     pub min: (f64, f64),
+    /// See `Cluster::lean`.
+    pub lean: Option<bool>,
+    /// See `Cluster::margin`.
+    pub margin: f64,
+    /// The padding as given, before `Fences::pad_short` grows it.
+    pub pad0: [f64; 4],
 }
 
 /// `v` if finite and positive, else 0.
@@ -152,10 +158,14 @@ impl Work {
                         cluster_of[i] = Some(c);
                     }
                 }
+                let pad = cl.pad.map(|p| if p.is_finite() { p.max(0.0) } else { 0.0 });
                 Frame {
                     parent: cl.parent.filter(|&p| p < g.clusters.len() && p != c),
-                    pad: cl.pad.map(|p| if p.is_finite() { p.max(0.0) } else { 0.0 }),
+                    pad,
+                    pad0: pad,
                     min: (finite(cl.min.0), finite(cl.min.1)),
+                    lean: cl.lean,
+                    margin: finite(cl.margin),
                     ..Frame::default()
                 }
             })

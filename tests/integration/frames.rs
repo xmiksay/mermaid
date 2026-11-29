@@ -143,7 +143,7 @@ const SLACK: f64 = 8.0;
 /// `frame too wide` for a frame wider than its contents (member nodes,
 /// labels and frames inside it) plus padding, its title beside them and
 /// some slack; and `frame off centre` for one only its title widens whose
-/// contents are not centred in it.
+/// contents sit neither centred nor beside the title.
 pub(crate) fn frame_widths(src: &str) -> Vec<String> {
     let svg = render(src).expect("renders");
     let d = flowchart(src);
@@ -179,11 +179,19 @@ pub(crate) fn frame_widths(src: &str) -> Vec<String> {
                 "{id} too wide: {fw:.0} for {cw:.0} and a {tw:.0} title"
             ));
         }
-        // Only its title widens it: the contents sit in the middle.
+        // Only its title widens it: the contents sit in the middle, or to
+        // one side with the title in the room left on the other (beside
+        // the edges entering the contents) and no more room than it needs.
         let titled = fw <= tw + 2.0 * PAD_MOST + SLACK;
         if titled && fw > cw + 2.0 * PAD_MOST + SLACK {
             let (l, r) = (c.0 - f.b.0, f.b.2 - c.1);
-            if (l - r).abs() > SLACK {
+            let held = |gap: f64, at_side: bool| at_side && gap <= tw + 2.0 * PAD_MOST + SLACK;
+            let beside = if l > r {
+                held(l, t.0 <= f.b.0 + PAD_MOST)
+            } else {
+                held(r, t.2 >= f.b.2 - PAD_MOST)
+            };
+            if (l - r).abs() > SLACK && !beside {
                 out.push(format!("{id} off centre: {l:.0} left, {r:.0} right"));
             }
         }

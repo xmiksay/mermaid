@@ -55,7 +55,7 @@ pub(super) fn expand(
         out.cluster_box[c] = pl.cluster_box.get(k).copied().flatten();
     }
     for p in placed {
-        let Some(&c) = pl.node_pos.get(&p.id) else {
+        let Some(c) = pl.node_pos.get(&p.id).map(|&c| p.frame_centre(c)) else {
             continue;
         };
         let rect = [
@@ -96,7 +96,7 @@ pub(super) fn expand(
     }
     let block_rect = |id: NodeId| {
         let k = placed.iter().position(|p| t.inside(id, p.cluster))?;
-        let c = pl.node_pos.get(&placed[k].id)?;
+        let c = placed[k].frame_centre(*pl.node_pos.get(&placed[k].id)?);
         let s = placed[k].size;
         Some([
             c.0 - s.0 / 2.0,

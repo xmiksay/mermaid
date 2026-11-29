@@ -12,6 +12,7 @@ use super::detour::Obstacle;
 use super::directions::{edge_horizontal, local_axes};
 use super::edges::{resolve_edge_geometry, EndClip};
 use super::route::{route_all, EdgeIn, EdgePath, Pin, Pt};
+use crate::svg::graph_edges::frame_loop;
 
 /// Where the nodes, frames and routes ended up, in screen space.
 pub(super) struct Geo<'g> {
@@ -23,6 +24,10 @@ pub(super) struct Geo<'g> {
     /// Per edge, how far to slide each end cut at a frame along its border
     /// (`[start, end]`): apart from another edge laid out on the same pair.
     pub(super) slides: &'g [[f64; 2]],
+    /// Each loop from a subgraph to itself: its `(far, near)`.
+    pub(super) loops: &'g HashMap<usize, (f64, f64)>,
+    /// A sideways flow: loops run below their frames.
+    pub(super) across: bool,
 }
 
 /// Resolve every edge's drawn geometry once, for both the canvas measurement
@@ -68,6 +73,17 @@ pub(super) fn route_edges(
             )?;
             if let Some(&s) = geo.slides.get(ei) {
                 slide_cut_ends(&mut geom, s, [&fedge.from, &fedge.to], geo.boxes);
+            }
+            if let (Some(&spec), Some(b)) = (geo.loops.get(&ei), geo.boxes.get(&fedge.from)) {
+                let pts = frame_loop([b.0, b.1, b.2, b.3], spec, geo.across);
+                if let (Some(&p), Some(&q)) = (pts.first(), pts.last()) {
+                    let point = |c| EndClip {
+                        center: c,
+                        size: (0.0, 0.0),
+                        shape: None,
+                    };
+                    geom = (point(p), point(q), pts);
+                }
             }
             let style = resolve_edge_style(&d.link_style_default, d.edge_styles.get(&ei));
             // Curve precedence: per-edge `@{ curve }`, then `linkStyle N
@@ -185,12 +201,17 @@ const FRAME_END_GAP: f64 = 20.0;
 
 /// Spread ends cut at one frame's side that would land on each other —
 /// edges from different places into one subgraph — along that side, in
-/// the order their lines come from, kept 8px inside its corners (#397).
+/// the order their lines come from, kept 8px inside its corners (closer
+/// together where the side is short) (#397). A frame's loops to itself
+/// keep their own ends.
 fn spread_frame_ends(ins: &mut [Option<EdgeIn>], boxes: &HashMap<String, (f64, f64, f64, f64)>) {
     // (frame, side: 0 top, 1 bottom, 2 left, 3 right) -> (edge, which end).
     let mut sides: HashMap<(&str, u8), Vec<(usize, usize)>> = HashMap::new();
     for (i, e) in ins.iter().enumerate() {
         let Some(e) = e else { continue };
+        if e.edge.from == e.edge.to {
+            continue;
+        }
         for which in 0..2 {
             let (clip, id) = if which == 0 {
                 (&e.geom.0, e.edge.from.as_str())
@@ -217,6 +238,27 @@ fn spread_frame_ends(ins: &mut [Option<EdgeIn>], boxes: &HashMap<String, (f64, f
             sides.entry((id, side)).or_default().push((i, which));
         }
     }
+    // The stretch of each frame's side its loops to itself leave and enter
+    // by: other ends keep out of it.
+    let mut bands: HashMap<(&str, u8), (f64, f64)> = HashMap::new();
+    for e in ins.iter().flatten().filter(|e| e.edge.from == e.edge.to) {
+        let (Some(&b), Some(&p), Some(&q)) = (
+            boxes.get(e.edge.from.as_str()),
+            e.geom.2.first(),
+            e.geom.2.last(),
+        ) else {
+            continue;
+        };
+        let (side, a, z) = if (p.0 - b.2).abs() < 1e-6 {
+            (3, p.1, q.1)
+        } else {
+            (1, p.0, q.0)
+        };
+        let band = bands
+            .entry((e.edge.from.as_str(), side))
+            .or_insert((f64::INFINITY, f64::NEG_INFINITY));
+        *band = (band.0.min(a.min(z) - 14.0), band.1.max(a.max(z) + 14.0));
+    }
     let mut moves: Vec<(usize, usize, Pt)> = Vec::new();
     for ((id, side), ends) in &sides {
         let Some(&(x0, y0, x1, y1)) = boxes.get(*id) else {
@@ -238,27 +280,44 @@ fn spread_frame_ends(ins: &mut [Option<EdgeIn>], boxes: &HashMap<String, (f64, f
             .iter()
             .filter_map(|&(i, w)| at(i, w).map(|(p, from)| (coord(p), coord(from), i, w, p)))
             .collect();
-        if placed.len() < 2 {
-            continue;
-        }
-        placed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-        let crowded = placed
-            .windows(2)
-            .any(|w| (w[0].0 - w[1].0).abs() < FRAME_END_GAP);
-        if !crowded {
-            continue;
-        }
+        let band = bands.get(&(*id, *side)).copied();
         let (lo, hi) = if along == 0 {
             (x0 + 8.0, x1 - 8.0)
         } else {
             (y0 + 8.0, y1 - 8.0)
         };
+        // Out of the loops' stretch, to its nearer end that fits the side.
+        let clear = |c: f64| match band {
+            Some((a, z)) if c > a && c < z => {
+                if (c - a < z - c && a >= lo) || z > hi {
+                    a
+                } else {
+                    z
+                }
+            }
+            _ => c,
+        };
+        placed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+        let crowded = placed
+            .windows(2)
+            .any(|w| (w[0].0 - w[1].0).abs() < FRAME_END_GAP);
+        if !crowded {
+            for &(c, _, i, w, p) in &placed {
+                let d = clear(c);
+                if d != c {
+                    moves.push((i, w, if along == 0 { (d, p.1) } else { (p.0, d) }));
+                }
+            }
+            continue;
+        }
         let n = placed.len() as f64;
         let mean = placed.iter().map(|p| p.0).sum::<f64>() / n;
-        let span = FRAME_END_GAP * (n - 1.0);
+        // On a side too short for them all, closer together, never stacked.
+        let gap = FRAME_END_GAP.min((hi - lo).max(0.0) / (n - 1.0));
+        let span = gap * (n - 1.0);
         let start = (mean - span / 2.0).max(lo).min((hi - span).max(lo));
         for (k, &(_, _, i, w, p)) in placed.iter().enumerate() {
-            let c = (start + FRAME_END_GAP * k as f64).min(hi.max(lo));
+            let c = clear(start + gap * k as f64);
             let q = if along == 0 { (c, p.1) } else { (p.0, c) };
             moves.push((i, w, q));
         }

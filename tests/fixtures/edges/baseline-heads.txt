@@ -114,3 +114,12 @@ r397-b09-unicode.mmd	0 0
 r397-b10-lrnest.mmd	0 0
 r397-b12-widedeep.mmd	0 0
 r397-b13-simple-title.mmd	0 0
+r397-c01-topmany.mmd	0 0
+r397-c02-bt.mmd	0 0
+r397-c03-lr.mmd	0 0
+r397-c04-rl.mmd	0 0
+r397-c05-nested.mmd	0 0
+r397-c06-loops.mmd	0 0
+r397-c07-ends.mmd	0 0
+r397-c11-bigtitle-many.mmd	0 0
+r397-c12-crowd.mmd	0 0

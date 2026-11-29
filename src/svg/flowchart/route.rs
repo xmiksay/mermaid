@@ -28,6 +28,7 @@ pub(super) const ALIGNED_EPS: f64 = 2.0;
 pub(super) const LEAD_MARGIN: f64 = 4.0;
 
 /// One edge, resolved: what is drawn and what its label is placed along.
+#[derive(Clone)]
 pub(super) struct EdgePath {
     /// Control points handed to the curve builder.
     pub(super) ctrl: Vec<Pt>,

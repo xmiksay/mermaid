@@ -1,0 +1,12 @@
+flowchart LR
+  subgraph hub[Hub]
+    h1 --> h2
+  end
+  n1 --> hub
+  n2 --> hub
+  n3 --> hub
+  hub --> s1
+  hub --> s2
+  hub --> s3
+  t1 --> hub
+  hub --> t2

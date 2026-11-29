@@ -1,0 +1,11 @@
+flowchart TD
+  A[Client] --> b1
+  B[Partner API] --> b2
+  C[Batch job] --> b1
+  D[Admin] --> b3
+  subgraph svc[Order management and fulfilment backend]
+    b1[Intake] --> b2[Validate]
+    b2 --> b3[Persist]
+    b1 --> b3
+  end
+  b3 --> Z[(DB)]

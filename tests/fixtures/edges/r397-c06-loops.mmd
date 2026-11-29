@@ -1,0 +1,12 @@
+flowchart TD
+  subgraph s1[Retry loop one]
+    a --> b
+  end
+  subgraph s2[Second retry]
+    c --> d
+  end
+  s1 --> s1
+  s2 --> s2
+  s1 --> s2
+  s2 -->|again| s1
+  s1 -->|self labelled| s1

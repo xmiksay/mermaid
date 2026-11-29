@@ -126,7 +126,8 @@ pub(crate) fn layout(
             Some(k) => {
                 if seen.insert(k) {
                     parent.nodes.push(placed[k].id);
-                    parent.node_size.insert(placed[k].id, placed[k].size);
+                    let (s, m) = (placed[k].size, placed[k].margin);
+                    parent.node_size.insert(placed[k].id, (s.0 + m, s.1));
                 }
             }
             None => {
@@ -212,6 +213,8 @@ struct Placed {
     /// Where the inner layout's content starts, inside the padding.
     origin: Pt,
     pad: [f64; 4],
+    /// Room the block keeps clear past its frame's right side.
+    margin: f64,
 }
 
 impl Placed {
@@ -264,6 +267,8 @@ impl Placed {
                     transpose: cl.transpose != flip,
                     min: sw(cl.min),
                     mirror: cl.mirror,
+                    lean: if flip { None } else { cl.lean },
+                    margin: cl.margin,
                 }
             })
             .collect();
@@ -318,10 +323,17 @@ impl Placed {
             edges,
             origin: lo,
             pad,
+            margin: g.clusters[b].margin,
         })
     }
 
-    /// The inner layout's offset once the block sits centred on `c`.
+    /// The centre of the block's frame, its node centred on `c` (the node
+    /// also holds the room past the frame's right side).
+    fn frame_centre(&self, c: Pt) -> Pt {
+        (c.0 - self.margin / 2.0, c.1)
+    }
+
+    /// The inner layout's offset once the block's frame is centred on `c`.
     fn offset(&self, c: Pt) -> Pt {
         (
             c.0 - self.size.0 / 2.0 + self.pad[2] - self.origin.0,

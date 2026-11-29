@@ -74,3 +74,6 @@ r397-10-concurrent.mmd	0
 r397-b06-state.mmd	0
 r397-b11-statehist.mmd	1
 r397-in2-selfloop.mmd	0
+r397-c08-state-back.mmd	0
+r397-c09-state-nested.mmd	0
+r397-c10-state-loops.mmd	0

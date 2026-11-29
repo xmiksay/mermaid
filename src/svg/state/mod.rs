@@ -8,7 +8,7 @@ use crate::sugiyama::{layout_with, loop_face, Graph, LayoutConfig, NodeId, Route
 
 use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::fit_edges;
-use super::graph_edges::{label_corners, label_size, EdgeSet};
+use super::graph_edges::{frame_loop, label_corners, label_size, EdgeSet};
 use super::interact::{close_click, open_click};
 use super::theme::Theme;
 
@@ -114,6 +114,8 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         })
         .collect();
 
+    // A composite's loops to itself get room past its frame (#397).
+    let (loops, loop_room) = composite_loops(d, theme.font_size, across);
     let (p, t) = (FRAME_PAD, FRAME_PAD + FRAME_HEADER);
     let pad = match dir {
         FlowDirection::TopDown => [t, p, p, p],
@@ -127,15 +129,18 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         edges,
         node_size: node_size_su,
         edge_label: set.labels.clone(),
-        clusters: comps.clusters(pad, |k| {
-            // The bold title fits across the frame.
-            let w = title_width(d, k) + 2.0 * FRAME_PAD;
-            if across {
-                (0.0, w)
-            } else {
-                (w, 0.0)
-            }
-        }),
+        clusters: with_loop_room(
+            comps.clusters(pad, |k| {
+                // The bold title fits across the frame.
+                let w = title_width(d, k) + 2.0 * FRAME_PAD;
+                if across {
+                    (0.0, w)
+                } else {
+                    (w, 0.0)
+                }
+            }),
+            &loop_room,
+        ),
         cluster_ends: comps.cluster_ends(&set.index),
     };
     let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
@@ -242,7 +247,11 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
                 pos: &HashMap<NodeId, (f64, f64)>,
                 boxes: &HashMap<String, (f64, f64, f64, f64)>,
                 routed: &HashMap<RouteKey, Pts>| {
-        let route = keys[k].and_then(|key| routed.get(&key));
+        let looped = loops
+            .get(&k)
+            .zip(boxes.get(&tr.from))
+            .map(|(&spec, b)| frame_loop([b.0, b.1, b.2, b.3], spec, across));
+        let route = looped.as_ref().or(keys[k].and_then(|key| routed.get(&key)));
         let at = (squared[k], flow);
         transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, at)
     };

@@ -19,6 +19,8 @@ fn cl(parent: Option<usize>, nodes: &[NodeId], transpose: bool) -> Cluster {
         pad: [20.0, 10.0, 10.0, 10.0],
         transpose,
         mirror: false,
+        lean: None,
+        margin: 0.0,
         min: (0.0, 0.0),
     }
 }
