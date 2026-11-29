@@ -292,6 +292,7 @@ impl Fences {
     /// frames. `None` when the layers' orders contradict each other (two
     /// frames interleaving), which ordering rules out.
     pub(crate) fn legalize(w: &Work, x: &mut [f64], gap: f64) -> Option<Self> {
+        tighten(w, x, gap);
         let n = w.node_count();
         let var = |v: usize| match w.border[v] {
             Some((c, Side::Left)) => n + 2 * c,
@@ -351,6 +352,43 @@ impl Fences {
             f.widen(w, c, (lower[n + 2 * c], lower[n + 2 * c + 1]));
         }
         Some(f)
+    }
+}
+
+/// Close up wide gaps between neighbours of one cluster in a layer: two
+/// members pulled apart by far-off neighbours (zone-3's Runner and Probe)
+/// would otherwise stretch their frame round empty space. A gap wider than
+/// two node gaps shrinks to that, both sides moving in by half the excess.
+fn tighten(w: &Work, x: &mut [f64], gap: f64) {
+    let most = 2.0 * gap;
+    for layer in &w.layers {
+        let mut start = 0;
+        while start < layer.len() {
+            let c = w.cluster_of[layer[start]];
+            let mut end = start;
+            while end < layer.len()
+                && w.border[layer[end]].is_none()
+                && w.cluster_of[layer[end]] == c
+            {
+                end += 1;
+            }
+            if c.is_some() {
+                let run = &layer[start..end];
+                for k in 1..run.len() {
+                    let (a, b) = (run[k - 1], run[k]);
+                    let excess = x[b] - x[a] - (w.w[a] + w.w[b]) / 2.0 - most;
+                    if excess > 0.0 {
+                        for &u in &run[..k] {
+                            x[u] += excess / 2.0;
+                        }
+                        for &u in &run[k..] {
+                            x[u] -= excess / 2.0;
+                        }
+                    }
+                }
+            }
+            start = end.max(start + 1);
+        }
     }
 }
 
