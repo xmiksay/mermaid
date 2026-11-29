@@ -484,7 +484,10 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     frame's own bound is cached until something beside it moves and a
     moved node shifts its frame's side incrementally, so the cost stays
     linear in the nesting depth); a final
-    longest-path pass over the layers' separation constraints (borders as
+    longest-path pass over the layers' separation constraints — after
+    closing any gap wider than two node gaps between neighbours of one
+    cluster in a layer, so far-off neighbours cannot stretch a frame round
+    empty space — (borders as
     shared variables, least widths as an edge from left to right side)
     makes the result legal whatever label-row alignment did. The median
     pull counts only neighbours on the next layer (a cut edge can skip
