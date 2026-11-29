@@ -224,6 +224,14 @@ two already run through separate dummies.
   local-`direction`-shifted subgraph frame or a BOW-routed back-edge label
   could land at a negative/overflowing coordinate and get clipped by the
   viewBox.
+- **Frame padding (#397)**: a frame pads its members by `SUBGRAPH_PAD`
+  (28; upstream's dagre leaves 35 at the sides, half its node gap plus
+  half its edge gap) and sits a node gap (40) from non-members. Node label
+  padding (`PAD_X` 18 / `PAD_Y` 12) and the node gap (40) stay below
+  upstream's (30 / 15 from `flowchart.padding` 15, `nodeSpacing` 50):
+  raising them to those values bent the edges of the dense `d403-rand200*`
+  stress graphs closer to nodes and crossed more ends than the edge gates
+  allow.
 - **Subgraph frames come from the layout (#397)**
   (`src/svg/flowchart/clusters.rs`). Each subgraph is a layout cluster
   (`Subgraphs::clusters`): its own nodes (a node listed by several belongs
