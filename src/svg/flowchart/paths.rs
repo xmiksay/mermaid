@@ -11,8 +11,9 @@ use crate::svg::style::resolve_edge_style;
 use super::detour::Obstacle;
 use super::directions::{edge_horizontal, local_axes};
 use super::edges::{resolve_edge_geometry, EndClip};
+use super::frame_ends;
 use super::route::{route_all, EdgeIn, EdgePath, Pin, Pt};
-use crate::svg::graph_edges::frame_loop;
+use crate::svg::graph_edges::{frame_loop, frame_loop_label};
 
 /// Where the nodes, frames and routes ended up, in screen space.
 pub(super) struct Geo<'g> {
@@ -48,9 +49,16 @@ pub(super) fn route_edges(
         .edges
         .iter()
         .zip(routes)
-        .map(|(e, r)| {
-            let at = r.as_ref()?.1?;
-            Some((at, label_size(e.label.as_ref()?, font_size)))
+        .enumerate()
+        .map(|(ei, (e, r))| {
+            let size = label_size(e.label.as_ref()?, font_size);
+            // A frame loop's label sits beside it, not where the layout put
+            // the frame's stand-in's.
+            if let (Some(&(far, _)), Some(b)) = (geo.loops.get(&ei), geo.boxes.get(&e.from)) {
+                let at = frame_loop_label([b.0, b.1, b.2, b.3], far, size, geo.across);
+                return Some((at, size));
+            }
+            Some((r.as_ref()?.1?, size))
         })
         .collect();
     let mut ins: Vec<Option<EdgeIn>> = d
@@ -72,7 +80,7 @@ pub(super) fn route_edges(
                 key.and_then(|k| geo.edge_pts.get(&k)),
             )?;
             if let Some(&s) = geo.slides.get(ei) {
-                slide_cut_ends(&mut geom, s, [&fedge.from, &fedge.to], geo.boxes);
+                frame_ends::slide_cut_ends(&mut geom, s, [&fedge.from, &fedge.to], geo.boxes);
             }
             if let (Some(&spec), Some(b)) = (geo.loops.get(&ei), geo.boxes.get(&fedge.from)) {
                 let pts = frame_loop([b.0, b.1, b.2, b.3], spec, geo.across);
@@ -156,189 +164,6 @@ pub(super) fn route_edges(
                 o.then(x.total_cmp(y))
             })
     });
-    spread_frame_ends(&mut ins, geo.boxes);
+    frame_ends::spread_frame_ends(&mut ins, geo.boxes);
     route_all(ins, &obstacles, &frames)
-}
-
-/// Slide each end cut at a frame (a point clip on its border) along that
-/// border by `by`, kept 8px inside its corners.
-fn slide_cut_ends(
-    geom: &mut super::edges::EdgeGeometry,
-    by: [f64; 2],
-    ids: [&str; 2],
-    boxes: &HashMap<String, (f64, f64, f64, f64)>,
-) {
-    for (which, (&d, id)) in by.iter().zip(ids).enumerate() {
-        let clip = if which == 0 { &mut geom.0 } else { &mut geom.1 };
-        let (Some(&(x0, y0, x1, y1)), true) = (boxes.get(id), d != 0.0 && clip.shape.is_none())
-        else {
-            continue;
-        };
-        if clip.size != (0.0, 0.0) {
-            continue;
-        }
-        let p = clip.center;
-        let on_flat = (p.1 - y0).abs() < 1e-6 || (p.1 - y1).abs() < 1e-6;
-        let q = if on_flat {
-            ((p.0 + d).clamp(x0 + 8.0, (x1 - 8.0).max(x0 + 8.0)), p.1)
-        } else {
-            (p.0, (p.1 + d).clamp(y0 + 8.0, (y1 - 8.0).max(y0 + 8.0)))
-        };
-        clip.center = q;
-        let pts = &mut geom.2;
-        if let Some(e) = if which == 0 {
-            pts.first_mut()
-        } else {
-            pts.last_mut()
-        } {
-            *e = q;
-        }
-    }
-}
-
-/// How far apart ends meeting one frame's side sit: a head and a margin.
-const FRAME_END_GAP: f64 = 20.0;
-
-/// Spread ends cut at one frame's side that would land on each other —
-/// edges from different places into one subgraph — along that side, in
-/// the order their lines come from, kept 8px inside its corners (closer
-/// together where the side is short) (#397). A frame's loops to itself
-/// keep their own ends.
-fn spread_frame_ends(ins: &mut [Option<EdgeIn>], boxes: &HashMap<String, (f64, f64, f64, f64)>) {
-    // (frame, side: 0 top, 1 bottom, 2 left, 3 right) -> (edge, which end).
-    let mut sides: HashMap<(&str, u8), Vec<(usize, usize)>> = HashMap::new();
-    for (i, e) in ins.iter().enumerate() {
-        let Some(e) = e else { continue };
-        if e.edge.from == e.edge.to {
-            continue;
-        }
-        for which in 0..2 {
-            let (clip, id) = if which == 0 {
-                (&e.geom.0, e.edge.from.as_str())
-            } else {
-                (&e.geom.1, e.edge.to.as_str())
-            };
-            let Some(&(x0, y0, x1, y1)) = boxes.get(id) else {
-                continue;
-            };
-            if clip.shape.is_some() || clip.size != (0.0, 0.0) {
-                continue;
-            }
-            let p = clip.center;
-            let side = [
-                (p.1 - y0).abs(),
-                (p.1 - y1).abs(),
-                (p.0 - x0).abs(),
-                (p.0 - x1).abs(),
-            ]
-            .iter()
-            .enumerate()
-            .min_by(|a, b| a.1.total_cmp(b.1))
-            .map_or(0, |(k, _)| k as u8);
-            sides.entry((id, side)).or_default().push((i, which));
-        }
-    }
-    // The stretch of each frame's side its loops to itself leave and enter
-    // by: other ends keep out of it.
-    let mut bands: HashMap<(&str, u8), (f64, f64)> = HashMap::new();
-    for e in ins.iter().flatten().filter(|e| e.edge.from == e.edge.to) {
-        let (Some(&b), Some(&p), Some(&q)) = (
-            boxes.get(e.edge.from.as_str()),
-            e.geom.2.first(),
-            e.geom.2.last(),
-        ) else {
-            continue;
-        };
-        let (side, a, z) = if (p.0 - b.2).abs() < 1e-6 {
-            (3, p.1, q.1)
-        } else {
-            (1, p.0, q.0)
-        };
-        let band = bands
-            .entry((e.edge.from.as_str(), side))
-            .or_insert((f64::INFINITY, f64::NEG_INFINITY));
-        *band = (band.0.min(a.min(z) - 14.0), band.1.max(a.max(z) + 14.0));
-    }
-    let mut moves: Vec<(usize, usize, Pt)> = Vec::new();
-    for ((id, side), ends) in &sides {
-        let Some(&(x0, y0, x1, y1)) = boxes.get(*id) else {
-            continue;
-        };
-        let along = usize::from(*side >= 2);
-        let at = |i: usize, which: usize| -> Option<(Pt, Pt)> {
-            let e = ins.get(i)?.as_ref()?;
-            let pts = &e.geom.2;
-            let (p, from) = if which == 0 {
-                (*pts.first()?, *pts.get(1)?)
-            } else {
-                (*pts.last()?, *pts.get(pts.len().checked_sub(2)?)?)
-            };
-            Some((p, from))
-        };
-        let coord = |p: Pt| if along == 0 { p.0 } else { p.1 };
-        let mut placed: Vec<(f64, f64, usize, usize, Pt)> = ends
-            .iter()
-            .filter_map(|&(i, w)| at(i, w).map(|(p, from)| (coord(p), coord(from), i, w, p)))
-            .collect();
-        let band = bands.get(&(*id, *side)).copied();
-        let (lo, hi) = if along == 0 {
-            (x0 + 8.0, x1 - 8.0)
-        } else {
-            (y0 + 8.0, y1 - 8.0)
-        };
-        // Out of the loops' stretch, to its nearer end that fits the side.
-        let clear = |c: f64| match band {
-            Some((a, z)) if c > a && c < z => {
-                if (c - a < z - c && a >= lo) || z > hi {
-                    a
-                } else {
-                    z
-                }
-            }
-            _ => c,
-        };
-        placed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-        let crowded = placed
-            .windows(2)
-            .any(|w| (w[0].0 - w[1].0).abs() < FRAME_END_GAP);
-        if !crowded {
-            for &(c, _, i, w, p) in &placed {
-                let d = clear(c);
-                if d != c {
-                    moves.push((i, w, if along == 0 { (d, p.1) } else { (p.0, d) }));
-                }
-            }
-            continue;
-        }
-        let n = placed.len() as f64;
-        let mean = placed.iter().map(|p| p.0).sum::<f64>() / n;
-        // On a side too short for them all, closer together, never stacked.
-        let gap = FRAME_END_GAP.min((hi - lo).max(0.0) / (n - 1.0));
-        let span = gap * (n - 1.0);
-        let start = (mean - span / 2.0).max(lo).min((hi - span).max(lo));
-        for (k, &(_, _, i, w, p)) in placed.iter().enumerate() {
-            let c = clear(start + gap * k as f64);
-            let q = if along == 0 { (c, p.1) } else { (p.0, c) };
-            moves.push((i, w, q));
-        }
-    }
-    for (i, which, q) in moves {
-        let Some(Some(e)) = ins.get_mut(i) else {
-            continue;
-        };
-        let clip = if which == 0 {
-            &mut e.geom.0
-        } else {
-            &mut e.geom.1
-        };
-        clip.center = q;
-        let pts = &mut e.geom.2;
-        if let Some(p) = if which == 0 {
-            pts.first_mut()
-        } else {
-            pts.last_mut()
-        } {
-            *p = q;
-        }
-    }
 }

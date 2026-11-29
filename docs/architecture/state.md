@@ -46,7 +46,10 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   not see leaves the composite holding its state by the nearest side below
   the title band, a composite's to one holding it crosses the gap
   between their frames, and a composite's to itself loops out of its
-  frame's right side and back (`edges::inside_line`).
+  frame's right side and back, nested and labelled as a flowchart
+  subgraph's (`frame_ends::FrameLoops`, other ends skirting them); ends of
+  two transitions on one frame closer than 16px slide apart along its side
+  (`frame_ends::spread_frame_ends`, #397).
 - State aliasing `state "description" as X` binds `X`'s display label to the
   quoted text (`parse_quoted_as` in `parse_state_decl`), so the id stays clean
   and a later transition referencing `X` reuses the same state — no phantom box

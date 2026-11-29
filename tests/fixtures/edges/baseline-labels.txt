@@ -204,7 +204,7 @@ r397-c02-bt.mmd	0,0
 r397-c03-lr.mmd	0,0
 r397-c04-rl.mmd	0,0
 r397-c05-nested.mmd	0,0
-r397-c06-loops.mmd	0,1
+r397-c06-loops.mmd	0,0
 r397-c07-ends.mmd	0,0
 r397-c08-state-back.mmd	0,0
 r397-c09-state-nested.mmd	0,0

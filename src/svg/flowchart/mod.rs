@@ -15,6 +15,7 @@ mod clusters;
 mod detour;
 mod directions;
 mod edges;
+mod frame_ends;
 mod nodes;
 mod pass;
 mod paths;

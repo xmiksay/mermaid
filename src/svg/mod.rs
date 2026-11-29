@@ -21,6 +21,7 @@ mod color;
 mod decorate;
 mod er;
 mod flowchart;
+mod frame_loops;
 mod gantt;
 mod gantt_date;
 mod geometry;

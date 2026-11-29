@@ -8,7 +8,7 @@ use crate::sugiyama::{layout_with, loop_face, Graph, LayoutConfig, NodeId, Route
 
 use super::builder::{curve_basis_points, SvgBuilder};
 use super::geometry::fit_edges;
-use super::graph_edges::{frame_loop, label_corners, label_size, EdgeSet};
+use super::graph_edges::{label_corners, label_size, EdgeSet};
 use super::interact::{close_click, open_click};
 use super::theme::Theme;
 
@@ -17,8 +17,10 @@ use cluster::Composites;
 mod composite;
 use composite::*;
 mod edges;
+mod frame_ends;
 mod square;
 use edges::*;
+use frame_ends::*;
 mod shapes;
 use shapes::*;
 #[cfg(test)]
@@ -116,6 +118,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
 
     // A composite's loops to itself get room past its frame (#397).
     let (loops, loop_room) = composite_loops(d, theme.font_size, across);
+    let loops = FrameLoops::new(d, loops, theme.font_size, across);
     let (p, t) = (FRAME_PAD, FRAME_PAD + FRAME_HEADER);
     let pad = match dir {
         FlowDirection::TopDown => [t, p, p, p],
@@ -247,21 +250,33 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
                 pos: &HashMap<NodeId, (f64, f64)>,
                 boxes: &HashMap<String, (f64, f64, f64, f64)>,
                 routed: &HashMap<RouteKey, Pts>| {
-        let looped = loops
-            .get(&k)
-            .zip(boxes.get(&tr.from))
-            .map(|(&spec, b)| frame_loop([b.0, b.1, b.2, b.3], spec, across));
+        let looped = boxes
+            .get(&tr.from)
+            .and_then(|b| loops.line(k, [b.0, b.1, b.2, b.3]));
         let route = looped.as_ref().or(keys[k].and_then(|key| routed.get(&key)));
         let at = (squared[k], flow);
-        transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, at)
+        let mut line = transition_line(tr, &id_to_u32, &d.states, &sizes, pos, boxes, route, at)?;
+        loops.skirt(d, tr, boxes, &mut line);
+        Some(line)
     };
-    let drawn = d
-        .transitions
-        .iter()
-        .enumerate()
-        .filter_map(|(k, tr)| line(k, tr, &pos, &boxes, &routed))
+    let all = |pos: &HashMap<NodeId, (f64, f64)>,
+               boxes: &HashMap<String, (f64, f64, f64, f64)>,
+               routed: &HashMap<RouteKey, Pts>| {
+        let mut v: Vec<Option<Pts>> = d
+            .transitions
+            .iter()
+            .enumerate()
+            .map(|(k, tr)| line(k, tr, pos, boxes, routed))
+            .collect();
+        spread_frame_ends(&mut v, boxes);
+        v
+    };
+    let drawn = all(&pos, &boxes, &routed)
+        .into_iter()
+        .flatten()
         .flat_map(|l| curve_basis_points(&l));
-    let placed = label_corners(&set, &layout, &routed);
+    let mut placed = label_corners(&set, &layout, &routed);
+    placed.extend(loops.label_corners(d, &boxes));
     let ((ex, ey), (width, height)) = fit_edges(
         drawn.chain(placed).map(|(x, y)| (x + shift_x, y + shift_y)),
         (max_x + shift_x + CANVAS_PAD, max_y + shift_y + CANVAS_PAD),
@@ -293,16 +308,11 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
     // unrelated transitions (including an opposite pair, `A --> B` alongside
     // `B --> A`, whose curves bow apart but whose labels would otherwise
     // still land at the same midpoint) don't occlude one another (#312).
-    let lines: Vec<Vec<(f64, f64)>> = d
-        .transitions
-        .iter()
-        .enumerate()
-        .filter_map(|(k, tr)| line(k, tr, &pos, &boxes, &routed))
-        .collect();
+    let each = all(&pos, &boxes, &routed);
     let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
     for (k, tr) in d.transitions.iter().enumerate() {
-        let Some(clipped) = line(k, tr, &pos, &boxes, &routed) else {
+        let Some(clipped) = each.get(k).cloned().flatten() else {
             continue;
         };
         if let Some(label) = &tr.label {
@@ -311,7 +321,10 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
                 label_slots.push(super::label_layout::LabelSlot {
                     polyline: clipped,
                     size: label_size(label, theme.font_size),
-                    at: route.and_then(|r| set.label_at(&layout, k, r)),
+                    at: boxes
+                        .get(&tr.from)
+                        .and_then(|b| loops.label_at(k, [b.0, b.1, b.2, b.3]))
+                        .or_else(|| route.and_then(|r| set.label_at(&layout, k, r))),
                 });
                 labels.push(label);
             }
@@ -330,7 +343,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
 
     // Cluster frames first (under nodes/edges) so labels stay legible.
     draw_composites(&mut svg, d, &boxes, &dividers, theme);
-    for l in &lines {
+    for l in each.iter().flatten() {
         draw_transition(&mut svg, l, theme);
     }
     for (pos, text) in label_positions.into_iter().zip(labels) {

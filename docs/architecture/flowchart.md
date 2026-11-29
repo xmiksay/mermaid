@@ -282,12 +282,15 @@ two already run through separate dummies.
   land within a head's width of each other — edges from different places
   into one subgraph — spread along that side in the order their lines come
   from, closer together on a side too short for them, and off the stretch
-  a frame's own loops use (`paths::spread_frame_ends`). An edge from a
+  a frame's own loops use (`frame_ends::spread_frame_ends`). An edge from a
   subgraph to itself loops out of its frame's right side (below it in a
-  sideways flow) and back: several nest, each further out, a label clear
-  of the loop inside it (`graph_edges::{frame_loops, frame_loop}`), and the
-  layout keeps their room past the frame (`Cluster::margin`); state
-  composites alike.
+  sideways flow), square to it, and back: several nest, each further out,
+  their ends 18px apart along the side, a label just past its loop's far
+  side inside the next one (`frame_loops::{frame_loops, frame_loop,
+  frame_loop_label}`), and the layout keeps their room past the frame
+  (`Cluster::margin`). Another edge's end on that side keeps 20px off the
+  loops' ends and leaves square to the side, out past the loops and their
+  labels before it turns (`LoopZone::skirt`); state composites alike.
 - The `[(text)]` database/cylinder shape (`cylinder` in
   `src/svg/flowchart/shapes.rs`, shared by the plain database shape and the
   lined-disk shape) is one continuous closed path — a native `<ellipse>` top

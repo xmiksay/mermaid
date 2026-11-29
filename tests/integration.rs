@@ -17,6 +17,8 @@ mod edge_labels;
 mod edge_through;
 #[path = "integration/flow_nodes.rs"]
 mod flow_nodes;
+#[path = "integration/frame_ends.rs"]
+mod frame_ends;
 #[path = "integration/frames.rs"]
 mod frames;
 #[path = "integration/frames_more.rs"]

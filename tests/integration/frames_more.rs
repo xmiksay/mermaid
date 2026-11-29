@@ -69,7 +69,7 @@ pub(crate) fn state_frames(svg: &str) -> Vec<Rect> {
         .collect()
 }
 
-fn all_frames(svg: &str) -> Vec<Rect> {
+pub(crate) fn all_frames(svg: &str) -> Vec<Rect> {
     let mut out: Vec<Rect> = frames(svg).iter().map(|f| f.b).collect();
     out.extend(state_frames(svg));
     out
