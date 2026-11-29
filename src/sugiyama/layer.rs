@@ -142,7 +142,7 @@ fn insert_dummies(w: &mut Work, label_layer: &[Option<usize>]) {
                 let mut c = if w.clusters.is_empty() {
                     None
                 } else {
-                    super::nest::dummy_cluster(w, src, dst, r)
+                    super::nest::dummy_cluster(w, src, dst, r, w.reversed[e.original])
                 };
                 if !super::nest::in_cut(w, e.original, c) {
                     return Some((r, c));

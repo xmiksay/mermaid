@@ -49,11 +49,22 @@ pub(crate) fn set_ranges(w: &mut Work) {
 
 /// The cluster a dummy at rank `r` of an edge from `src` down to `dst`
 /// belongs to: it stays in the source's clusters while their ranks reach
-/// it, then joins the target's as soon as theirs do.
-pub(crate) fn dummy_cluster(w: &Work, src: usize, dst: usize, r: usize) -> Option<usize> {
+/// it, then joins the target's as soon as theirs do. A reversed (back)
+/// edge's dummies stay with the clusters holding both ends: dragged
+/// through a frame's ranks, they would only widen it with the way back.
+pub(crate) fn dummy_cluster(
+    w: &Work,
+    src: usize,
+    dst: usize,
+    r: usize,
+    back: bool,
+) -> Option<usize> {
     let up = chain(w, w.cluster_of[src]);
     let down = chain(w, w.cluster_of[dst]);
     let lca = up.iter().copied().find(|c| down.contains(c));
+    if back {
+        return lca;
+    }
     for &c in up.iter().take_while(|&&c| Some(c) != lca) {
         if w.clusters[c].range.is_some_and(|(_, b)| b >= r) {
             return Some(c);
@@ -303,14 +314,14 @@ mod tests {
         assert_eq!(w.clusters[1].range, Some((0, 0)));
         // From the inner node down to the outside one: inner on rank 0 only,
         // the outer one to rank 2, then the root.
-        assert_eq!(dummy_cluster(&w, a, x, 1), Some(0));
-        assert_eq!(dummy_cluster(&w, a, x, 3), None);
+        assert_eq!(dummy_cluster(&w, a, x, 1, false), Some(0));
+        assert_eq!(dummy_cluster(&w, a, x, 3, false), None);
         // From outside into the inner cluster's rank.
         w.rank[x] = 0;
         w.rank[a] = 3;
         w.clusters[1].range = Some((3, 3));
         w.clusters[0].range = Some((2, 3));
-        assert_eq!(dummy_cluster(&w, x, a, 1), None);
-        assert_eq!(dummy_cluster(&w, x, a, 2), Some(0));
+        assert_eq!(dummy_cluster(&w, x, a, 1, false), None);
+        assert_eq!(dummy_cluster(&w, x, a, 2, false), Some(0));
     }
 }
