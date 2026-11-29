@@ -59,6 +59,13 @@ src/
 │   │                Graph::edge_label (label sizes) → Layout::{edge_labels,own_route,routes,
 │   │                route_key,label_on}
 │   ├── labels.rs    label rows + label dummies, labelled self-loop room (#404)
+│   ├── blocks.rs    clusters laid out on their own + placed as one node (#397);
+│   │                blocks/place.rs puts them back, stitches edges into transposed ones
+│   ├── nest.rs      compound clusters: rank ranges, dummy membership, border dummies,
+│   │                frame room between ranks, frame boxes (#397)
+│   ├── nest_order.rs  tree-sorted layers: members contiguous, one sibling order (#397)
+│   ├── fence.rs     coordinates that keep every frame clear of non-members (#397)
+│   ├── balance.rs   compound ranking: shorten edges + frame spans (#397)
 │   ├── tests.rs
 │   └── {cycle,layer,order,coord,route,work}.rs
 examples/render_user.rs        small one-shot example
@@ -158,7 +165,10 @@ node it does not end on (strict, no baseline or waivers — #403; nodes are
 read back by structure in `flow_nodes.rs`, whatever their colours, by their
 real outline when straight-sided or round, else their box; a subgraph end
 owns the nodes inside its frame only when the other end lies inside it too;
-the `d403-*` fixtures are the adversarial cases), no detour leaves an
+the `d403-*` fixtures are the adversarial cases), no subgraph frame is
+drawn over a node that is not its member and every member lies inside it,
+and no node overlaps another node or an edge label (`frames.rs`, strict,
+no baseline — #397; `d397-zones` is the issue diagram), no detour leaves an
 edge within 3px of a node it does not end on (`baseline-grazes.txt`: the
 grazes there were without detours, written with detours off, each as
 `edge:node@distance`; an edge may never come closer than that), edge labels
@@ -416,8 +426,50 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   — a plain one starts on the top face — is set to start and end there
   (`graph_edges::centre_loops`, plain loops only). The canvas holds every placed label
   (`graph_edges::label_corners`, also requirement). Edges that the layout
-  never sees (to a subgraph / composite cluster) keep the midpoint placement:
-  laying those out is #397.
+  never sees (a member to its own subgraph, a composite cluster) and edges
+  to a subgraph keep the midpoint placement.
+- **Clusters (#397)** — `Graph::clusters` (parent, direct member nodes,
+  frame padding `[top, bottom, left, right]` and least size in layout
+  space, `transpose`/`mirror` for a local direction across the diagram's)
+  get frames that hold their members and no other node, as Mermaid's
+  dagre-wrapper does it, returned as `Layout::cluster_box`:
+  - **Blocks** (`blocks.rs`): a cluster no edge crosses, or one with
+    `transpose`, is laid out on its own (its own clusters recursively; a
+    transposed one in swapped space, then swapped back and, with `mirror`,
+    flipped across), padded, grown to its least size, and placed in the
+    parent layout as one node of that size. An edge crossing into a
+    transposed block is routed to the block, cut where it enters it and
+    run on to its node — square from the side it entered by, where that
+    leaves 40px for a marker (`place.rs`).
+  - **Compound** (every other cluster): ranks come from longest path, then
+    `balance.rs` shifts each node with what one-rank edges tie it to, a
+    rank at a time, while that lowers total edge length plus twice each
+    frame's rank span (a cheap stand-in for dagre's network simplex on its
+    nesting graph; only graphs with clusters, so plain graphs lay out as
+    before). A cluster spans its members' ranks; an edge dummy joins the
+    clusters its edge passes through (dagre's parent-dummy chains:
+    `nest::dummy_cluster`); every rank of a cluster gets a left and right
+    border dummy. An edge that only has to reach a cluster
+    (`Graph::cluster_ends`, an edge to a subgraph id laid out to a member)
+    gets no dummies inside it — the renderer cuts it at the frame. Each
+    layer is sorted as a tree (`nest_order.rs`): a cluster's nodes stay
+    contiguous between its borders, keyed by their mean barycenter, and
+    after each sweep sibling clusters take one order on every layer (by
+    their members' mean relative position), so frames never interleave;
+    `transpose` only swaps within one cluster. Rank gaps grow to hold the
+    padding of frames ending above and starting below them (nested ones
+    stacked) plus half a gap, and a frame shorter than its least height
+    gets the difference split either side. Across, each cluster has one
+    left and one right side for all its ranks (`fence.rs`), hugging its
+    contents plus padding: a node relaxes only as far as its neighbours
+    allow, and past its own frame's side only as far as that side may
+    follow — bounded by what sits beside the frame on any of its ranks —
+    so frames stay clear of non-members by `node_gap` throughout; a final
+    longest-path pass over the layers' separation constraints (borders as
+    shared variables, least widths as an edge from left to right side)
+    makes the result legal whatever label-row alignment did. The median
+    pull counts only neighbours on the next layer (a cut edge can skip
+    ranks).
 - **Opposite edge pairs** — when both `(u, v)` and `(v, u)` are routed, they
   otherwise share one reversed polyline, so the two curves and their labels
   collapse onto one segment (the second label sits hidden under the first,

@@ -29,7 +29,7 @@ n-empty.mmd	0 0
 n-huge.mmd	0 0
 n-huge2.mmd	0 0
 n-inf.mmd	0 0
-n-lr.mmd	0 1
+n-lr.mmd	0 0
 n-neg.mmd	0 0
 n-nopx2.mmd	0 0
 n-opp.mmd	1 0
@@ -91,3 +91,4 @@ d403-subg.mmd	0 0
 d403-wide-rank.mmd	0 0
 d403-f238.mmd	0 1
 d403-z05.mmd	0 0
+d397-zones.mmd	0 0

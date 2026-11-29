@@ -17,6 +17,8 @@ mod edge_labels;
 mod edge_through;
 #[path = "integration/flow_nodes.rs"]
 mod flow_nodes;
+#[path = "integration/frames.rs"]
+mod frames;
 #[path = "integration/svg_read.rs"]
 mod svg_read;
 #[path = "integration/svg_shapes.rs"]

@@ -6,8 +6,7 @@
 //! layered pass, and the resulting frame then takes part in its parent's pass
 //! as a single node. So a frame always encloses exactly its members, and
 //! sibling frames and foreign shapes can never overlap it — by construction,
-//! not by post-hoc nudging (flowchart's `resolve_subgraph_overlaps` only
-//! separates sibling frames, which is not enough here).
+//! not by post-hoc nudging.
 //!
 //! A relation leaving a boundary is routed inside that boundary towards a
 //! *port*: a point-sized node pinned onto the boundary's first or last layer,

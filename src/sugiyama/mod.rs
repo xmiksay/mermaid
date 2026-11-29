@@ -26,6 +26,31 @@ pub struct Graph {
     /// that size in a label row between two ranks; a labelled self-loop gets
     /// room beside its node. Edges without an entry reserve nothing.
     pub edge_label: HashMap<usize, (f64, f64)>,
+    /// Subgraph frames (#397). A node belongs to the last cluster listing
+    /// it. Empty: the plain layered layout.
+    pub clusters: Vec<Cluster>,
+    /// Edges laid out to a node standing in for a cluster, by edge index:
+    /// the cluster at each end, `[from, to]`. Such an edge is cut at the
+    /// frame, so it gets no dummies inside it.
+    pub cluster_ends: HashMap<usize, [Option<usize>; 2]>,
+}
+
+/// One subgraph frame: its parent (an index into [`Graph::clusters`]), its
+/// direct member nodes and the frame's padding in layout space.
+#[derive(Debug, Clone, Default)]
+pub struct Cluster {
+    pub parent: Option<usize>,
+    pub nodes: Vec<NodeId>,
+    /// Room between the frame and what it holds: `[top, bottom, left,
+    /// right]` in layout space (a title band goes into one of them).
+    pub pad: [f64; 4],
+    /// Lay the cluster out on its own with the flow axis swapped (a local
+    /// direction across the diagram's), relative to the whole diagram.
+    pub transpose: bool,
+    /// With `transpose`: run the cluster's flow the other way across.
+    pub mirror: bool,
+    /// The least frame size `(w, h)` in layout space: room for its title.
+    pub min: (f64, f64),
 }
 
 /// Where a labelled edge's label sits: waypoint `at` of its polyline.
@@ -56,6 +81,9 @@ pub struct Layout {
     /// [`Layout::routes`] — a labelled edge. (Unlabelled parallel edges
     /// still share one polyline in `edge_points`, as before.)
     pub own_route: Vec<bool>,
+    /// Per input cluster: its frame `[x0, y0, x1, y1]`, padding included;
+    /// `None` for a cluster without nodes.
+    pub cluster_box: Vec<Option<[f64; 4]>>,
     pub width: f64,
     pub height: f64,
 }
@@ -143,11 +171,17 @@ pub enum LayoutError {
     PinnedAgainstEdge(NodeId),
 }
 
+mod balance;
+mod blocks;
+pub(crate) use blocks::entry as box_entry;
 mod coord;
 mod cycle;
+mod fence;
 mod labels;
 pub use labels::loop_face;
 mod layer;
+mod nest;
+mod nest_order;
 mod order;
 mod route;
 mod work;
@@ -179,12 +213,20 @@ pub fn layout_with(g: &Graph, cfg: &LayoutConfig) -> Result<Layout, LayoutError>
     layout_pinned(g, cfg, &LayerPins::default())
 }
 
+/// Lay `g` out with `pins`. Clusters no edge crosses (and transposed ones)
+/// are laid out on their own first; pins must then name nodes outside them.
 pub fn layout_pinned(
     g: &Graph,
     cfg: &LayoutConfig,
     pins: &LayerPins,
 ) -> Result<Layout, LayoutError> {
+    blocks::layout(g, cfg, pins)
+}
+
+/// The layered layout proper, every cluster laid out compound.
+fn layout_core(g: &Graph, cfg: &LayoutConfig, pins: &LayerPins) -> Result<Layout, LayoutError> {
     let mut w = work::Work::from_input(g)?;
+    nest::sanitize(&mut w);
     let first = pin_indices(&w, &pins.first)?;
     let last = pin_indices(&w, &pins.last)?;
     let (first_ids, last_ids): (HashSet<NodeId>, HashSet<NodeId>) = (

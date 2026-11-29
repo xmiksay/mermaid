@@ -1,0 +1,173 @@
+//! Ranks for a compound layout (#397). Longest-path ranking leaves a source
+//! on the first rank however far its targets sit, which stretches any frame
+//! holding it across every rank between. As dagre's network simplex does on
+//! its nesting graph, this shortens the edges and the frames' rank spans
+//! instead: it moves a node together with everything a one-rank edge ties
+//! it to, a rank at a time, while that lowers the total.
+
+use super::nest::chain;
+use super::work::Work;
+
+/// What one rank of a frame's span costs against one rank of edge length:
+/// keeping a cluster's members together beats a slightly shorter edge.
+const SPAN: i64 = 2;
+/// Moves tried per node before giving up on further gains.
+const PASSES: usize = 32;
+
+/// Shorten edges and frame spans by shifting tight groups of nodes; nodes in
+/// `fixed` (pinned ones) never move.
+pub(crate) fn balance(w: &mut Work, fixed: &[usize]) {
+    let n = w.node_count();
+    let mut is_fixed = vec![false; n];
+    for &v in fixed {
+        if let Some(f) = is_fixed.get_mut(v) {
+            *f = true;
+        }
+    }
+    let chains: Vec<Vec<usize>> = (0..n).map(|v| chain(w, w.cluster_of[v])).collect();
+    for _ in 0..PASSES {
+        let mut moved = false;
+        for v in 0..n {
+            for dir in [1i64, -1] {
+                let group = tight(w, v, dir);
+                if group.iter().any(|&u| is_fixed[u]) {
+                    continue;
+                }
+                if dir < 0 && group.iter().any(|&u| w.rank[u] == 0) {
+                    continue;
+                }
+                if gain(w, &group, dir, &chains) > 0 {
+                    for &u in &group {
+                        w.rank[u] = w.rank[u].saturating_add_signed(dir as isize);
+                    }
+                    moved = true;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    if let Some(low) = w.rank.iter().copied().min() {
+        for r in &mut w.rank {
+            *r -= low;
+        }
+    }
+}
+
+/// `v` and every node a one-rank edge ties to it in direction `dir`
+/// (later for `1`): what has to move with it.
+fn tight(w: &Work, v: usize, dir: i64) -> Vec<usize> {
+    let mut seen = vec![false; w.node_count()];
+    let mut out = vec![v];
+    seen[v] = true;
+    let mut head = 0;
+    while let Some(&u) = out.get(head) {
+        head += 1;
+        let next: Vec<usize> = if dir > 0 {
+            w.out_e[u].iter().map(|&e| w.edges[e].dst).collect()
+        } else {
+            w.in_e[u].iter().map(|&e| w.edges[e].src).collect()
+        };
+        for x in next {
+            if !seen[x] && w.rank[x].abs_diff(w.rank[u]) == 1 {
+                seen[x] = true;
+                out.push(x);
+            }
+        }
+    }
+    out
+}
+
+/// How much shifting `group` by `dir` ranks lowers the total edge length
+/// plus weighted frame spans.
+fn gain(w: &Work, group: &[usize], dir: i64, chains: &[Vec<usize>]) -> i64 {
+    let mut inside = vec![false; w.node_count()];
+    for &u in group {
+        inside[u] = true;
+    }
+    let mut g = 0i64;
+    for &u in group {
+        for &e in &w.out_e[u] {
+            if !inside[w.edges[e].dst] {
+                g += dir;
+            }
+        }
+        for &e in &w.in_e[u] {
+            if !inside[w.edges[e].src] {
+                g -= dir;
+            }
+        }
+    }
+    let mut touched: Vec<usize> = group
+        .iter()
+        .flat_map(|&u| chains[u].iter().copied())
+        .collect();
+    touched.sort_unstable();
+    touched.dedup();
+    for c in touched {
+        let (mut before, mut after) = ((i64::MAX, i64::MIN), (i64::MAX, i64::MIN));
+        for (u, ch) in chains.iter().enumerate() {
+            if !ch.contains(&c) {
+                continue;
+            }
+            let r = w.rank[u] as i64;
+            let s = if inside[u] { r + dir } else { r };
+            before = (before.0.min(r), before.1.max(r));
+            after = (after.0.min(s), after.1.max(s));
+        }
+        g += SPAN * ((before.1 - before.0) - (after.1 - after.0));
+    }
+    g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::work::Work;
+    use super::super::{Cluster, Graph, NodeId};
+    use super::*;
+
+    fn ranked(edges: &[(NodeId, NodeId)], clusters: Vec<Cluster>) -> Work {
+        let nodes: Vec<NodeId> = (1..=6).collect();
+        let g = Graph {
+            node_size: nodes.iter().map(|&v| (v, (10.0, 10.0))).collect(),
+            nodes,
+            edges: edges.to_vec(),
+            clusters,
+            ..Graph::default()
+        };
+        let mut w = Work::from_input(&g).unwrap();
+        super::super::cycle::remove(&mut w);
+        // Longest path, as the layering does before balancing.
+        for _ in 0..6 {
+            for e in w.edges.clone() {
+                w.rank[e.dst] = w.rank[e.dst].max(w.rank[e.src] + 1);
+            }
+        }
+        w
+    }
+
+    #[test]
+    fn a_source_moves_next_to_its_targets_with_what_hangs_off_it() {
+        // 1 → 2 → 3 → 4, and 5 → {6, 4}: 5 and 6 sit by 4, not on rank 0.
+        let mut w = ranked(&[(1, 2), (2, 3), (3, 4), (5, 6), (5, 4)], Vec::new());
+        balance(&mut w, &[]);
+        let r = |id: NodeId| w.rank[w.real_idx[&id]];
+        assert_eq!(r(5) + 1, r(4));
+        assert_eq!(r(6), r(4));
+    }
+
+    #[test]
+    fn cluster_members_draw_together() {
+        // 1 → 2 → 3 → 4; 5 → 4 and 6 → 2, with {5, 6} one cluster: the
+        // cluster's span outweighs one rank of edge.
+        let cl = Cluster {
+            nodes: vec![5, 6],
+            ..Cluster::default()
+        };
+        let mut w = ranked(&[(1, 2), (2, 3), (3, 4), (5, 4), (6, 2)], vec![cl]);
+        balance(&mut w, &[]);
+        let r = |id: NodeId| w.rank[w.real_idx[&id]];
+        assert!(r(5).abs_diff(r(6)) <= 1, "{} {}", r(5), r(6));
+    }
+}

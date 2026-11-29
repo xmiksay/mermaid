@@ -1,0 +1,159 @@
+//! Subgraph frames and node overlaps (#397), over every flowchart fixture
+//! and gallery sample: a frame holds its own nodes and no other, and no
+//! node overlaps another node or an edge label.
+
+use std::collections::HashMap;
+
+use mermaid_svg::ast::FlowchartDiagram;
+use mermaid_svg::{parse, render, Diagram};
+
+use crate::edge_ends::graph_sources;
+use crate::flow_nodes::flow_nodes;
+use crate::svg_read::labels;
+use crate::svg_shapes::frames;
+
+type Rect = (f64, f64, f64, f64);
+
+/// How far two boxes overlap on the less overlapping axis (negative when
+/// apart).
+fn overlap(a: Rect, b: Rect) -> f64 {
+    (a.2.min(b.2) - a.0.max(b.0)).min(a.3.min(b.3) - a.1.max(b.1))
+}
+
+fn flowchart(src: &str) -> FlowchartDiagram {
+    match parse(src) {
+        Ok(Diagram::Flowchart(d)) => d,
+        other => panic!("not a flowchart: {other:?}"),
+    }
+}
+
+/// Per subgraph (in order), the indices of the nodes it holds, nested
+/// subgraphs' included.
+fn members(d: &FlowchartDiagram) -> Vec<Vec<usize>> {
+    let index: HashMap<&str, usize> = d
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
+        .collect();
+    let subs: HashMap<&str, usize> = d
+        .subgraphs
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.id.as_str(), i))
+        .collect();
+    (0..d.subgraphs.len())
+        .map(|s| {
+            let (mut out, mut stack, mut seen) =
+                (Vec::new(), vec![s], vec![false; d.subgraphs.len()]);
+            while let Some(k) = stack.pop() {
+                if std::mem::replace(&mut seen[k], true) {
+                    continue;
+                }
+                let sg = &d.subgraphs[k];
+                out.extend(
+                    sg.node_ids
+                        .iter()
+                        .filter_map(|id| index.get(id.as_str()).copied()),
+                );
+                stack.extend(
+                    sg.child_subgraph_ids
+                        .iter()
+                        .filter_map(|c| subs.get(c.as_str()).copied()),
+                );
+            }
+            out
+        })
+        .collect()
+}
+
+/// `node in frame` for each node drawn on a frame it does not belong to,
+/// and `node out of frame` for each member sticking out of its own.
+pub(crate) fn frame_faults(src: &str) -> Vec<String> {
+    let svg = render(src).expect("renders");
+    let d = flowchart(src);
+    let ns = flow_nodes(&svg);
+    assert_eq!(ns.len(), d.nodes.len(), "one drawn node per node");
+    let ms = members(&d);
+    // Only subgraphs holding a node get a frame, drawn in order.
+    let held: Vec<usize> = (0..ms.len()).filter(|&s| !ms[s].is_empty()).collect();
+    let fs = frames(&svg);
+    assert_eq!(fs.len(), held.len(), "one frame per subgraph with nodes");
+    let mut out = Vec::new();
+    for (&s, f) in held.iter().zip(&fs) {
+        let id = &d.subgraphs[s].id;
+        for (i, n) in ns.iter().enumerate() {
+            let o = overlap(n.b, f.b);
+            if ms[s].contains(&i) {
+                let b = n.b;
+                let inside = f.b.0 <= b.0 && b.2 <= f.b.2 && f.b.1 <= b.1 && b.3 <= f.b.3;
+                if !inside {
+                    out.push(format!("{} out of {id}", d.nodes[i].id));
+                }
+            } else if o > 0.0 {
+                out.push(format!("{} in {id} by {o:.1}", d.nodes[i].id));
+            }
+        }
+    }
+    out
+}
+
+/// `a/b` for each two nodes that overlap, `a/label` for a node under an
+/// edge label.
+pub(crate) fn overlaps(src: &str) -> Vec<String> {
+    let svg = render(src).expect("renders");
+    let d = flowchart(src);
+    let ns = flow_nodes(&svg);
+    let mut out = Vec::new();
+    for i in 0..ns.len() {
+        for j in i + 1..ns.len() {
+            if overlap(ns[i].b, ns[j].b) > 0.0 {
+                out.push(format!("{}/{}", d.nodes[i].id, d.nodes[j].id));
+            }
+        }
+        for (b, text) in labels(&svg) {
+            if overlap(ns[i].b, b) > 0.0 {
+                out.push(format!("{}/{text}", d.nodes[i].id));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn subgraph_frames_hold_their_nodes_and_no_other() {
+    let bad: Vec<String> = graph_sources(&["flowchart"])
+        .into_iter()
+        .filter_map(|(name, src)| {
+            let f = frame_faults(&src);
+            (!f.is_empty()).then(|| format!("{name}: {}", f.join(", ")))
+        })
+        .collect();
+    assert!(bad.is_empty(), "frames:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn no_node_overlaps_a_node_or_a_label() {
+    let bad: Vec<String> = graph_sources(&["flowchart"])
+        .into_iter()
+        .filter_map(|(name, src)| {
+            let o = overlaps(&src);
+            (!o.is_empty()).then(|| format!("{name}: {}", o.join(", ")))
+        })
+        .collect();
+    assert!(bad.is_empty(), "overlaps:\n{}", bad.join("\n"));
+}
+
+/// The gates see what they guard: a frame drawn over a stranger, and a
+/// label on a node.
+#[test]
+fn gates_report_a_stranger_and_a_covered_node() {
+    let (a, b) = ((0.0, 0.0, 10.0, 10.0), (5.0, 5.0, 20.0, 20.0));
+    assert!(overlap(a, b) > 0.0);
+    assert!(
+        overlap(a, (10.0, 0.0, 20.0, 10.0)) <= 0.0,
+        "touching is not overlapping"
+    );
+    let d = flowchart("flowchart TD\n  subgraph S\n    A\n  end\n  B --> A\n");
+    assert_eq!(members(&d), vec![vec![0]]);
+}

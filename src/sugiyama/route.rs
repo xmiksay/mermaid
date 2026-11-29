@@ -136,6 +136,13 @@ pub(crate) fn build(w: &Work) -> Layout {
 
     let own_route: Vec<bool> = edge_labels.iter().map(Option::is_some).collect();
     bow_opposite_pairs(&mut edge_points);
+    let cluster_box = super::nest::boxes(w);
+    for b in cluster_box.iter().flatten() {
+        min_x = min_x.min(b[0]);
+        min_y = min_y.min(b[1]);
+        max_x = max_x.max(b[2]);
+        max_y = max_y.max(b[3]);
+    }
 
     let width = if min_x.is_finite() {
         max_x - min_x
@@ -154,6 +161,7 @@ pub(crate) fn build(w: &Work) -> Layout {
         edge_polylines,
         edge_labels,
         own_route,
+        cluster_box,
         width,
         height,
     }

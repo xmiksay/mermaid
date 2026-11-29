@@ -38,12 +38,22 @@ pub(crate) fn assign_pinned(w: &mut Work, first: &[usize], last: &[usize], pull_
     }
     // After pinning, so a source feeding only bottom ports sinks to the last
     // real layer instead of hovering a layer above its siblings.
-    if pull_sources {
+    if !w.clusters.is_empty() {
+        let fixed: Vec<usize> = first.iter().chain(last).copied().collect();
+        super::balance::balance(w, &fixed);
+    } else if pull_sources {
         let floor = usize::from(!first.is_empty());
         pull_sources_down(w, &topo, &first_set, &last_set, floor);
     }
     let label_layer = super::labels::open_rows(w);
+    let nested = !w.clusters.is_empty();
+    if nested {
+        super::nest::set_ranges(w);
+    }
     insert_dummies(w, &label_layer);
+    if nested {
+        super::nest::add_borders(w);
+    }
     rebuild_layers(w);
 }
 
@@ -122,12 +132,29 @@ fn insert_dummies(w: &mut Work, label_layer: &[Option<usize>]) {
             continue;
         }
 
-        // Chain: src -> d_1 -> d_2 -> ... -> d_{span-1} -> dst.
+        // Chain: src -> d_1 -> d_2 -> ... -> d_{span-1} -> dst, leaving out
+        // the dummies inside a cluster the edge only has to reach (#397).
         // Reuse e_idx as the (src -> d_1) segment; append new edges for the rest.
+        let ranks: Vec<(usize, Option<usize>)> = (1..span)
+            .map(|k| {
+                let r = w.rank[src] + k;
+                let c = if w.clusters.is_empty() {
+                    None
+                } else {
+                    super::nest::dummy_cluster(w, src, dst, r)
+                };
+                (r, c)
+            })
+            .filter(|&(_, c)| !super::nest::in_cut(w, e.original, c))
+            .collect();
+        if ranks.is_empty() {
+            continue;
+        }
         let mut prev = src;
-        for k in 1..span {
+        for (k, &(r, c)) in ranks.iter().enumerate() {
             let d = w.add_dummy();
-            w.rank[d] = w.rank[src] + k;
+            w.rank[d] = r;
+            w.cluster_of[d] = c;
             if label_layer.get(e.original).copied().flatten() == Some(w.rank[d]) {
                 if let Some((lw, lh)) = w.label[e.original] {
                     (w.w[d], w.h[d]) = (lw, lh);
@@ -135,7 +162,7 @@ fn insert_dummies(w: &mut Work, label_layer: &[Option<usize>]) {
                 }
             }
 
-            if k == 1 {
+            if k == 0 {
                 // Rewire e_idx to src -> d.
                 w.in_e[dst].retain(|&i| i != e_idx);
                 w.edges[e_idx].dst = d;

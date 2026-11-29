@@ -51,6 +51,47 @@ pub(crate) struct Work {
     /// Labelled self-loops per real node: its own size, and each loop's
     /// edge and label size, in order. The node's `w`/`h` grow to hold them.
     pub loops: HashMap<usize, Loops>,
+
+    /// Subgraph frames (#397); empty without clusters.
+    pub clusters: Vec<Frame>,
+    /// Per node: the innermost cluster holding it.
+    pub cluster_of: Vec<Option<usize>>,
+    /// Per node: the frame side a border dummy stands for.
+    pub border: Vec<Option<(usize, Side)>>,
+    /// Per original edge: the clusters it ends at, `[from, to]`.
+    pub cut: Vec<[Option<usize>; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Left,
+    Right,
+}
+
+/// One cluster as the pipeline sees it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Frame {
+    pub parent: Option<usize>,
+    /// `[top, bottom, left, right]`.
+    pub pad: [f64; 4],
+    /// First and last rank holding a member, once ranked.
+    pub range: Option<(usize, usize)>,
+    /// The left and right border dummies, one per rank of `range`.
+    pub left: Vec<usize>,
+    pub right: Vec<usize>,
+    /// The frame's left and right edges, once placed.
+    pub x: (f64, f64),
+    /// The least frame size `(w, h)`.
+    pub min: (f64, f64),
+}
+
+/// `v` if finite and positive, else 0.
+fn finite(v: f64) -> f64 {
+    if v.is_finite() {
+        v.max(0.0)
+    } else {
+        0.0
+    }
 }
 
 impl Work {
@@ -98,6 +139,26 @@ impl Work {
             }
         }
 
+        let mut cluster_of = vec![None; n_nodes];
+        let clusters = g
+            .clusters
+            .iter()
+            .enumerate()
+            .map(|(c, cl)| {
+                for id in &cl.nodes {
+                    if let Some(&i) = real_idx.get(id) {
+                        cluster_of[i] = Some(c);
+                    }
+                }
+                Frame {
+                    parent: cl.parent.filter(|&p| p < g.clusters.len() && p != c),
+                    pad: cl.pad.map(|p| if p.is_finite() { p.max(0.0) } else { 0.0 }),
+                    min: (finite(cl.min.0), finite(cl.min.1)),
+                    ..Frame::default()
+                }
+            })
+            .collect();
+
         Ok(Self {
             kinds,
             real_idx,
@@ -119,6 +180,15 @@ impl Work {
             label_of: vec![None; n_nodes],
             label_row: Vec::new(),
             loops: HashMap::new(),
+            clusters,
+            cluster_of,
+            border: vec![None; n_nodes],
+            cut: (0..g.edges.len())
+                .map(|i| {
+                    let ends = g.cluster_ends.get(&i).copied().unwrap_or_default();
+                    ends.map(|c| c.filter(|&c| c < g.clusters.len()))
+                })
+                .collect(),
         })
     }
 
@@ -135,6 +205,8 @@ impl Work {
         self.y.push(0.0);
         self.order_key.push(None);
         self.label_of.push(None);
+        self.cluster_of.push(None);
+        self.border.push(None);
         idx
     }
 

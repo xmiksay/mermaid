@@ -1,0 +1,337 @@
+//! Subgraphs as layout clusters (#397): what the layout is told about each
+//! frame, where an edge to a subgraph id is laid out to, and the frames it
+//! hands back.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::parse::{FlowDirection, FlowEdge, FlowchartDiagram};
+use crate::sugiyama::{box_entry, Cluster, Layout, NodeId};
+
+use super::edges::EndClip;
+use super::nodes::collect_node_ids;
+use super::route::Pt;
+use super::{CHAR_W, SUBGRAPH_PAD};
+use crate::svg::metrics::text_width;
+
+/// Room above a frame's members for its title.
+pub(super) const TITLE_H: f64 = 14.0;
+
+pub(super) type Boxes = HashMap<String, (f64, f64, f64, f64)>;
+
+fn horizontal(d: FlowDirection) -> bool {
+    matches!(d, FlowDirection::LeftRight | FlowDirection::RightLeft)
+}
+
+/// The subgraphs as a tree, each node in one of them.
+pub(super) struct Subgraphs<'d> {
+    d: &'d FlowchartDiagram,
+    ids: &'d HashMap<String, NodeId>,
+    index: HashMap<&'d str, usize>,
+    parent: Vec<Option<usize>>,
+    /// Each subgraph's nodes, nested ones included.
+    members: Vec<HashSet<NodeId>>,
+    /// Each subgraph's own nodes: a node listed by several belongs to the
+    /// innermost (then the first), as upstream keeps it where it was first
+    /// closed in.
+    direct: Vec<Vec<NodeId>>,
+}
+
+impl<'d> Subgraphs<'d> {
+    pub(super) fn new(d: &'d FlowchartDiagram, ids: &'d HashMap<String, NodeId>) -> Self {
+        let index: HashMap<&str, usize> = d
+            .subgraphs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.id.as_str(), i))
+            .collect();
+        let mut parent = vec![None; d.subgraphs.len()];
+        for (i, s) in d.subgraphs.iter().enumerate() {
+            for c in &s.child_subgraph_ids {
+                if let Some(&k) = index.get(c.as_str()) {
+                    if k != i && parent[k].is_none() {
+                        parent[k] = Some(i);
+                    }
+                }
+            }
+        }
+        let members: Vec<HashSet<NodeId>> = d
+            .subgraphs
+            .iter()
+            .map(|s| {
+                let mut out = Vec::new();
+                collect_node_ids(s, &d.subgraphs, &index, &mut out);
+                out.iter().filter_map(|id| ids.get(*id).copied()).collect()
+            })
+            .collect();
+        let depth = |mut i: usize| {
+            let mut k = 0;
+            while let Some(p) = parent[i] {
+                k += 1;
+                i = p;
+                if k > parent.len() {
+                    break;
+                }
+            }
+            k
+        };
+        let mut order: Vec<usize> = (0..d.subgraphs.len()).collect();
+        order.sort_by_key(|&i| (std::cmp::Reverse(depth(i)), i));
+        let mut taken = HashSet::new();
+        let mut direct = vec![Vec::new(); d.subgraphs.len()];
+        for i in order {
+            for id in &d.subgraphs[i].node_ids {
+                if let Some(&u) = ids.get(id) {
+                    if taken.insert(u) {
+                        direct[i].push(u);
+                    }
+                }
+            }
+        }
+        Subgraphs {
+            d,
+            ids,
+            index,
+            parent,
+            members,
+            direct,
+        }
+    }
+
+    /// One layout cluster per subgraph, in order: padding in layout space
+    /// (title band at the top of the screen) and the flow axis swapped where
+    /// a local direction crosses the diagram's.
+    pub(super) fn clusters(&self) -> Vec<Cluster> {
+        let dir = self.d.direction;
+        let (p, t) = (SUBGRAPH_PAD, SUBGRAPH_PAD + TITLE_H);
+        let pad = match dir {
+            FlowDirection::TopDown => [t, p, p, p],
+            FlowDirection::BottomTop => [p, t, p, p],
+            FlowDirection::LeftRight | FlowDirection::RightLeft => [p, p, t, p],
+        };
+        self.d
+            .subgraphs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let label = if s.label.is_empty() { &s.id } else { &s.label };
+                // The title (13px) fits across the frame.
+                let title = text_width(label, CHAR_W, 13.0) + 2.0 * SUBGRAPH_PAD;
+                Cluster {
+                    parent: self.parent[i],
+                    nodes: self.direct[i].clone(),
+                    pad,
+                    transpose: s
+                        .direction
+                        .is_some_and(|l| horizontal(l) != horizontal(dir)),
+                    mirror: matches!(
+                        s.direction,
+                        Some(FlowDirection::RightLeft | FlowDirection::BottomTop)
+                    ),
+                    min: if horizontal(dir) {
+                        (0.0, title)
+                    } else {
+                        (title, 0.0)
+                    },
+                }
+            })
+            .collect()
+    }
+
+    /// Whether `inner` is `outer` or nested in it.
+    fn within(&self, mut inner: usize, outer: usize) -> bool {
+        for _ in 0..=self.parent.len() {
+            if inner == outer {
+                return true;
+            }
+            match self.parent[inner] {
+                Some(p) => inner = p,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// The node an edge to subgraph `s` is laid out to, as upstream picks
+    /// it: one no other member links into (`into`) or out of, else the
+    /// first.
+    fn rep(&self, s: usize, into: bool) -> Option<NodeId> {
+        let ms = &self.members[s];
+        let mut order: Vec<NodeId> = ms.iter().copied().collect();
+        order.sort_unstable();
+        let free = |m: NodeId| {
+            !self.d.edges.iter().any(|e| {
+                let (a, b) = (self.node(&e.from), self.node(&e.to));
+                let (near, far) = if into { (b, a) } else { (a, b) };
+                near == Some(m) && far.is_some_and(|f| f != m && ms.contains(&f))
+            })
+        };
+        order
+            .iter()
+            .copied()
+            .find(|&m| free(m))
+            .or(order.first().copied())
+    }
+
+    fn node(&self, id: &str) -> Option<NodeId> {
+        self.ids.get(id).copied()
+    }
+
+    /// Per laid-out edge (`index`: each diagram edge's layout index), the
+    /// subgraph each end names, for the edges naming one.
+    pub(super) fn cluster_ends(
+        &self,
+        index: &[Option<usize>],
+    ) -> HashMap<usize, [Option<usize>; 2]> {
+        let sub = |id: &str| {
+            (!self.ids.contains_key(id))
+                .then(|| self.index.get(id).copied())
+                .flatten()
+        };
+        self.d
+            .edges
+            .iter()
+            .zip(index)
+            .filter_map(|(e, i)| {
+                let ends = [sub(&e.from), sub(&e.to)];
+                (ends.iter().any(Option::is_some)).then_some(((*i)?, ends))
+            })
+            .collect()
+    }
+
+    /// The ends edge `e` is laid out between, an end naming a subgraph
+    /// standing in for one of its nodes; `None` when it is not laid out (an
+    /// end inside the subgraph the other names).
+    pub(super) fn layout_ends(&self, e: &FlowEdge) -> Option<(NodeId, NodeId)> {
+        let sub = |id: &str| self.index.get(id).copied();
+        match (self.ids.get(&e.from), self.ids.get(&e.to)) {
+            (Some(&u), Some(&v)) => Some((u, v)),
+            (Some(&u), None) => {
+                let s = sub(&e.to)?;
+                (!self.members[s].contains(&u)).then_some(())?;
+                Some((u, self.rep(s, true)?))
+            }
+            (None, Some(&v)) => {
+                let s = sub(&e.from)?;
+                (!self.members[s].contains(&v)).then_some(())?;
+                Some((self.rep(s, false)?, v))
+            }
+            (None, None) => {
+                let (s, t) = (sub(&e.from)?, sub(&e.to)?);
+                (!self.within(s, t) && !self.within(t, s)).then_some(())?;
+                Some((self.rep(s, false)?, self.rep(t, true)?))
+            }
+        }
+    }
+}
+
+/// Each laid-out frame in screen space, keyed by subgraph id.
+pub(super) fn frame_boxes(
+    d: &FlowchartDiagram,
+    layout: &Layout,
+    transform: impl Fn(Pt) -> Pt,
+) -> Boxes {
+    d.subgraphs
+        .iter()
+        .zip(&layout.cluster_box)
+        .filter_map(|(s, b)| {
+            let b = (*b)?;
+            let (p, q) = (transform((b[0], b[1])), transform((b[2], b[3])));
+            Some((
+                s.id.clone(),
+                (p.0.min(q.0), p.1.min(q.1), p.0.max(q.0), p.1.max(q.1)),
+            ))
+        })
+        .collect()
+}
+
+/// A route laid out to a node inside the frame `f`, cut where it first
+/// enters the frame (from its far end): its end at `at_end`, else its
+/// start. The new end is a point clip on the border.
+pub(super) fn cut(pts: &[Pt], f: &EndClip, at_end: bool) -> Option<(Vec<Pt>, EndClip)> {
+    let (c, s) = (f.center, f.size);
+    let b = [
+        c.0 - s.0 / 2.0,
+        c.1 - s.1 / 2.0,
+        c.0 + s.0 / 2.0,
+        c.1 + s.1 / 2.0,
+    ];
+    let e = 1e-6;
+    let inside = |p: Pt| p.0 > b[0] - e && p.0 < b[2] + e && p.1 > b[1] - e && p.1 < b[3] + e;
+    let mut r = pts.to_vec();
+    if !at_end {
+        r.reverse();
+    }
+    // A route the layout already stopped on the border counts as entering.
+    let i = r.windows(2).position(|w| !inside(w[0]) && inside(w[1]))?;
+    let x = box_entry(r[i], r[i + 1], b);
+    r.truncate(i + 1);
+    r.push(x);
+    if !at_end {
+        r.reverse();
+    }
+    let end = EndClip {
+        center: x,
+        size: (0.0, 0.0),
+        shape: None,
+    };
+    Some((r, end))
+}
+
+/// Where a line from `p`, inside the frame `f`, leaves it by the nearest of
+/// its left, right and bottom sides (its title sits at the top); `None` when
+/// `p` lies outside.
+pub(super) fn side_exit(f: &EndClip, p: Pt) -> Option<Pt> {
+    let (c, s) = (f.center, f.size);
+    let (x0, y0, x1, y1) = (
+        c.0 - s.0 / 2.0,
+        c.1 - s.1 / 2.0,
+        c.0 + s.0 / 2.0,
+        c.1 + s.1 / 2.0,
+    );
+    if !(p.0 > x0 && p.0 < x1 && p.1 > y0 && p.1 < y1) {
+        return None;
+    }
+    [
+        (p.0 - x0, (x0, p.1)),
+        (x1 - p.0, (x1, p.1)),
+        (y1 - p.1, (p.0, y1)),
+    ]
+    .into_iter()
+    .min_by(|a, b| a.0.total_cmp(&b.0))
+    .map(|(_, q)| q)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_route_is_cut_where_it_enters_the_frame() {
+        let f = EndClip {
+            center: (50.0, 50.0),
+            size: (40.0, 40.0),
+            shape: None,
+        };
+        let pts = [(50.0, -40.0), (50.0, 0.0), (50.0, 50.0)];
+        let (r, end) = cut(&pts, &f, true).expect("crosses");
+        assert_eq!(r, vec![(50.0, -40.0), (50.0, 0.0), (50.0, 30.0)]);
+        assert_eq!(end.center, (50.0, 30.0));
+        let back: Vec<Pt> = pts.iter().rev().copied().collect();
+        let (r, _) = cut(&back, &f, false).expect("crosses");
+        assert_eq!(r.first(), Some(&(50.0, 30.0)));
+        assert!(cut(&[(50.0, 40.0), (50.0, 50.0)], &f, true).is_none());
+    }
+
+    #[test]
+    fn a_member_leaves_its_frame_by_the_nearest_side_below_the_title() {
+        let f = EndClip {
+            center: (50.0, 50.0),
+            size: (100.0, 100.0),
+            shape: None,
+        };
+        assert_eq!(side_exit(&f, (50.0, 5.0)), Some((0.0, 5.0)));
+        assert_eq!(side_exit(&f, (90.0, 50.0)), Some((100.0, 50.0)));
+        assert_eq!(side_exit(&f, (50.0, 95.0)), Some((50.0, 100.0)));
+        assert_eq!(side_exit(&f, (150.0, 50.0)), None);
+    }
+}

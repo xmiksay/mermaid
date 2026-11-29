@@ -14,7 +14,8 @@ Pipeline: `parse_with_meta` strips the cross-cutting preamble (frontmatter,
 onto a per-diagram renderer in `src/svg/` (all writing through the string-based
 `SvgBuilder`); `decorate::apply` finishes with role/aria + `<title>`/`<desc>`.
 Graph-shaped diagrams (flowchart, state, class, ER, requirement) share the
-private `src/sugiyama/` layered layout. Theming: every renderer takes
+private `src/sugiyama/` layered layout, which also lays out clusters
+(`Graph::clusters`, #397): frames that hold their members and no other node. Theming: every renderer takes
 `&Theme`; `theme_from_meta` layers preamble theme → `themeVariables` →
 `fontFamily`/`fontSize` → `useMaxWidth` onto the caller's theme. Every labelled edge gets room
 of its own in the layout (a label dummy in a label row between ranks, #404)
@@ -44,6 +45,7 @@ Extension seams:
 | Feature | Status |
 |---|---|
 | sugiyama layout (cycle/layer/order/coord/route) | done |
+| Compound clusters: subgraph frames hold only their members (#397) | done |
 | pie · sequence · flowchart · state · class · ER · gantt parsers | done |
 | journey · timeline · sankey · quadrant · xychart · radar · packet parsers | done |
 | mindmap · gitGraph · requirement · C4 · block · architecture · kanban · treemap · zenuml parsers | done |
