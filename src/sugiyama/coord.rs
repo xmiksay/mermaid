@@ -10,7 +10,7 @@
 //! tightly balanced as full Brandes-Köpf. The public API does not change if
 //! we swap implementations later.
 
-use super::fence::{pack, Fences};
+use super::fence::{pack, plain_bounds, Fences};
 use super::work::{Side, Work};
 use super::LayoutConfig;
 
@@ -180,6 +180,9 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
         follow_rows(w, &mut x, &pad, node_gap);
     }
     if !w.clusters.is_empty() {
+        if let Some(f) = &fences {
+            f.pad_short(w, &x);
+        }
         fences = Fences::legalize(w, &mut x, node_gap);
         // Orders the legal pass cannot satisfy (ordering rules them out):
         // keep every layer's nodes apart at least, frames round their own.
@@ -218,25 +221,6 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
         }
     }
     w.x = x;
-}
-
-/// Where node `v` (position `i` of `layer`) may go without clusters: clear
-/// of its neighbours by `node_gap`.
-fn plain_bounds(w: &Work, x: &[f64], layer: &[usize], i: usize, node_gap: f64) -> (f64, f64) {
-    let hw = w.w[layer[i]] / 2.0;
-    let left = if i > 0 {
-        let u = layer[i - 1];
-        x[u] + w.w[u] / 2.0 + node_gap + hw
-    } else {
-        f64::NEG_INFINITY
-    };
-    let right = if i + 1 < layer.len() {
-        let u = layer[i + 1];
-        x[u] - w.w[u] / 2.0 - node_gap - hw
-    } else {
-        f64::INFINITY
-    };
-    (left, right)
 }
 
 /// Line a label row's lone pairs (two nodes joined by one labelled edge and

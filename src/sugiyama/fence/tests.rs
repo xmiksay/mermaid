@@ -1,6 +1,7 @@
 use super::super::work::Work;
 use super::super::{cycle, layer, order, Cluster, Graph, NodeId};
 use super::*;
+use crate::sugiyama::work::Side;
 
 /// 1 → 2 → 3 with 2 in a cluster, and 4 → 5 beside it.
 fn work() -> Work {
@@ -103,6 +104,62 @@ fn contradicting_orders_still_keep_nodes_apart() {
         real.sort_by(|&a, &b| w.x[a].total_cmp(&w.x[b]));
         for p in real.windows(2) {
             assert!(w.x[p[1]] - w.x[p[0]] >= 20.0 - 1e-9, "nodes overlap");
+        }
+    }
+}
+
+#[test]
+fn a_moved_frame_side_clears_what_it_bounds() {
+    // Two sibling clusters side by side in one layer, A{1, 3} and B{2}:
+    // moving A's last node moves only A's side facing B, which bounds B's.
+    let nodes: Vec<NodeId> = (1..=3).collect();
+    let cl = |nodes: Vec<NodeId>| Cluster {
+        nodes,
+        pad: [5.0; 4],
+        ..Cluster::default()
+    };
+    let g = Graph {
+        node_size: nodes.iter().map(|&n| (n, (20.0, 10.0))).collect(),
+        nodes,
+        clusters: vec![cl(vec![1, 3]), cl(vec![2])],
+        ..Graph::default()
+    };
+    let mut w = Work::from_input(&g).unwrap();
+    super::super::nest::sanitize(&mut w);
+    cycle::remove(&mut w);
+    layer::assign_pinned(&mut w, &[], &[], false);
+    order::minimize_crossings(&mut w, 24, false);
+    let mut x = vec![0.0; w.node_count()];
+    let mut f = Fences::legalize(&w, &mut x, 40.0).expect("legal");
+    // A's node next to the two frames' facing sides: moving it moves A's
+    // side there alone.
+    let layer = w.layers[0].clone();
+    let i = (0..layer.len() - 1)
+        .find(|&i| {
+            matches!(w.border[layer[i]], Some((_, Side::Right)))
+                && matches!(w.border[layer[i + 1]], Some((_, Side::Left)))
+        })
+        .expect("the frames meet");
+    let v = match w.border[layer[i]] {
+        Some((0, _)) => layer[i - 1],
+        _ => layer[i + 2],
+    };
+    let fresh = |f: &Fences, x: &[f64], k: usize| {
+        let mut g = Fences::new(&w, 40.0);
+        g.x = f.x.clone();
+        (g.own_low(&w, x, k), g.own_high(&w, x, k))
+    };
+    for k in 0..2 {
+        f.own_low(&w, &x, k);
+        f.own_high(&w, &x, k);
+    }
+    for d in [-15.0, 30.0] {
+        let old = x[v];
+        x[v] += d;
+        f.moved(&w, &x, v, old);
+        for k in 0..2 {
+            let cached = (f.own_low(&w, &x, k), f.own_high(&w, &x, k));
+            assert_eq!(cached, fresh(&f, &x, k), "cluster {k} after a move of {d}");
         }
     }
 }

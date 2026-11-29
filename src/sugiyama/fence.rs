@@ -6,7 +6,11 @@
 //! what sits beside the frame on any of its ranks.
 
 use super::nest::chain;
+
+mod pack;
 use super::work::{Side, Work};
+use pack::tighten;
+pub(crate) use pack::{pack, plain_bounds};
 
 /// Width of `v` either side of its centre; a border is a line.
 fn half(w: &Work, v: usize) -> f64 {
@@ -192,6 +196,20 @@ impl Fences {
         hi
     }
 
+    /// Pad every frame narrower than its least width (its title) by half
+    /// the difference on either side, so the legal pass that follows
+    /// centres its contents in it rather than growing it one way.
+    pub(crate) fn pad_short(&self, w: &mut Work, x: &[f64]) {
+        for c in 0..w.clusters.len() {
+            let (l, r) = (self.left_of(w, x, c), self.right_of(w, x, c));
+            let short = w.clusters[c].min.0 - (r - l);
+            if short.is_finite() && short > 0.0 && w.clusters[c].range.is_some() {
+                w.clusters[c].pad[2] += short / 2.0;
+                w.clusters[c].pad[3] += short / 2.0;
+            }
+        }
+    }
+
     /// Grow cluster `c` to its least width about its contents, within the
     /// room `(lo, hi)` the legal pass left its sides.
     fn widen(&mut self, w: &Work, c: usize, (lo, hi): (f64, f64)) {
@@ -257,17 +275,19 @@ impl Fences {
             let after = self.x[k];
             let parent = w.clusters[k].parent;
             let pad = parent.map_or([0.0; 4], |p| w.clusters[p].pad);
+            // A left side bounds the right side of what sits before it, a
+            // right side the left side of what sits after.
             left = (after.0 != before.0).then(|| {
-                for i in 0..self.next[k].0.len() {
-                    let j = self.next[k].0[i];
-                    self.own[j].0 = None;
+                for i in 0..self.next[k].1.len() {
+                    let j = self.next[k].1[i];
+                    self.own[j].1 = None;
                 }
                 (before.0 - pad[2], after.0 - pad[2])
             });
             right = (after.1 != before.1).then(|| {
-                for i in 0..self.next[k].1.len() {
-                    let j = self.next[k].1[i];
-                    self.own[j].1 = None;
+                for i in 0..self.next[k].0.len() {
+                    let j = self.next[k].0[i];
+                    self.own[j].0 = None;
                 }
                 (before.1 + pad[3], after.1 + pad[3])
             });
@@ -352,57 +372,6 @@ impl Fences {
             f.widen(w, c, (lower[n + 2 * c], lower[n + 2 * c + 1]));
         }
         Some(f)
-    }
-}
-
-/// Close up wide gaps between neighbours of one cluster in a layer: two
-/// members pulled apart by far-off neighbours (zone-3's Runner and Probe)
-/// would otherwise stretch their frame round empty space. A gap wider than
-/// two node gaps shrinks to that, both sides moving in by half the excess.
-fn tighten(w: &Work, x: &mut [f64], gap: f64) {
-    let most = 2.0 * gap;
-    for layer in &w.layers {
-        let mut start = 0;
-        while start < layer.len() {
-            let c = w.cluster_of[layer[start]];
-            let mut end = start;
-            while end < layer.len()
-                && w.border[layer[end]].is_none()
-                && w.cluster_of[layer[end]] == c
-            {
-                end += 1;
-            }
-            if c.is_some() {
-                let run = &layer[start..end];
-                for k in 1..run.len() {
-                    let (a, b) = (run[k - 1], run[k]);
-                    let excess = x[b] - x[a] - (w.w[a] + w.w[b]) / 2.0 - most;
-                    if excess > 0.0 {
-                        for &u in &run[..k] {
-                            x[u] += excess / 2.0;
-                        }
-                        for &u in &run[k..] {
-                            x[u] -= excess / 2.0;
-                        }
-                    }
-                }
-            }
-            start = end.max(start + 1);
-        }
-    }
-}
-
-/// Push every layer's nodes right, least far, until each is its gap
-/// clear of the one before (frames ignored).
-pub(crate) fn pack(w: &Work, x: &mut [f64], gap: f64) {
-    for layer in &w.layers {
-        let mut prev: Option<usize> = None;
-        for &v in layer.iter().filter(|&&v| w.border[v].is_none()) {
-            if let Some(u) = prev {
-                x[v] = x[v].max(x[u] + (w.w[u] + w.w[v]) / 2.0 + gap);
-            }
-            prev = Some(v);
-        }
     }
 }
 
