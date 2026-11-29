@@ -41,7 +41,11 @@ Parser: `src/parse/state/` · Renderer: `src/svg/state/`.
   nothing in the region follows / precedes, or all of a region that is one
   cycle); a dashed divider (`stroke-dasharray="3 3"`) is drawn half-way
   between two neighbouring regions' frames, across the composite (down it
-  in an `LR`/`RL` diagram).
+  in an `LR`/`RL` diagram) — moved within that gap off any transition label
+  lying across it (`composite::clear_dividers`). A transition the layout does
+  not see leaves the composite holding its state by the nearest side below
+  the title band, and a composite's to one holding it crosses the gap
+  between their frames (`edges::inside_line`).
 - State aliasing `state "description" as X` binds `X`'s display label to the
   quoted text (`parse_quoted_as` in `parse_state_decl`), so the id stays clean
   and a later transition referencing `X` reuses the same state — no phantom box

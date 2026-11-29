@@ -7,8 +7,6 @@ use std::collections::HashMap;
 use crate::parse::{NotePosition, State, StateDiagram, StateKind, StateNote};
 use crate::sugiyama::NodeId;
 
-use super::cluster::Divider;
-
 use crate::svg::builder::SvgBuilder;
 use crate::svg::theme::Theme;
 
@@ -52,6 +50,61 @@ pub(super) fn endpoint_clip(
         size: (x1 - x0, y1 - y0),
         kind: None,
     })
+}
+
+/// A dashed divider between two stacked parallel regions: across the frame
+/// (`true`) or down it, at a coordinate, within the gap `lo..hi` between
+/// the two regions.
+pub(super) type Divider = (bool, f64, f64, f64);
+
+/// Move each divider within its gap off every label box (`[x0, y0, x1,
+/// y1]`) on its line, the nearest place first; where none is free it
+/// stays.
+pub(super) fn clear_dividers(
+    dividers: &mut HashMap<String, Vec<Divider>>,
+    frames: &HashMap<String, (f64, f64, f64, f64)>,
+    labels: &[[f64; 4]],
+) {
+    for (id, divs) in dividers.iter_mut() {
+        let Some(&f) = frames.get(id) else {
+            continue;
+        };
+        for (across, at, lo, hi) in divs.iter_mut() {
+            // Each label's span along the divider's coordinate, where it
+            // lies across the divider's line.
+            let spans: Vec<(f64, f64)> = labels
+                .iter()
+                .filter(|b| {
+                    if *across {
+                        b[0] < f.2 && b[2] > f.0
+                    } else {
+                        b[1] < f.3 && b[3] > f.1
+                    }
+                })
+                .map(|b| {
+                    if *across {
+                        (b[1] - 2.0, b[3] + 2.0)
+                    } else {
+                        (b[0] - 2.0, b[2] + 2.0)
+                    }
+                })
+                .collect();
+            let free = |y: f64| y > *lo && y < *hi && spans.iter().all(|s| y <= s.0 || y >= s.1);
+            if free(*at) {
+                continue;
+            }
+            let mid = *at;
+            if let Some(y) = spans
+                .iter()
+                .flat_map(|s| [s.0, s.1])
+                .chain([*lo + 1.0, *hi - 1.0])
+                .filter(|&y| free(y))
+                .min_by(|a, b| (a - mid).abs().total_cmp(&(b - mid).abs()))
+            {
+                *at = y;
+            }
+        }
+    }
 }
 
 pub(super) fn draw_composites(
@@ -106,7 +159,7 @@ pub(super) fn draw_composites(
         );
         // Dashed dividers between stacked parallel regions.
         let dash = "stroke=\"#999\" stroke-width=\"1\" stroke-dasharray=\"3 3\"";
-        for &(across, at) in dividers.get(&comp.id).into_iter().flatten() {
+        for &(across, at, ..) in dividers.get(&comp.id).into_iter().flatten() {
             if across {
                 svg.line(x0, at, x1, at, dash);
             } else {

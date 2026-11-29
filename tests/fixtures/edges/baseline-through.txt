@@ -69,3 +69,5 @@ requirement/05-reverse-relation-syntax	0
 requirement/06-quoted-names-and-docref	0
 requirement/07-direction-and-styling	0
 requirement/08-contains-hierarchy	0
+r397-09-state.mmd	0
+r397-10-concurrent.mmd	0

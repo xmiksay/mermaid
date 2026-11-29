@@ -270,29 +270,32 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
             b.2 += shift_x;
             b.3 += shift_y;
         }
-        for (across, at) in dividers.values_mut().flatten() {
-            *at += if *across { shift_y } else { shift_x };
+        for (across, at, lo, hi) in dividers.values_mut().flatten() {
+            let s = if *across { shift_y } else { shift_x };
+            (*at, *lo, *hi) = (*at + s, *lo + s, *hi + s);
         }
     }
 
     let mut svg = SvgBuilder::new(width, height).theme(theme);
     define_marker(&mut svg, theme);
 
-    // Cluster frames first (under nodes/edges) so labels stay legible.
-    draw_composites(&mut svg, d, &boxes, &dividers, theme);
-
-    // Transitions: draw every path first, collecting each labeled one's
+    // Transitions: resolve every path first, collecting each labeled one's
     // clipped polyline, then resolve all label positions in one pass so two
     // unrelated transitions (including an opposite pair, `A --> B` alongside
     // `B --> A`, whose curves bow apart but whose labels would otherwise
     // still land at the same midpoint) don't occlude one another (#312).
+    let lines: Vec<Vec<(f64, f64)>> = d
+        .transitions
+        .iter()
+        .enumerate()
+        .filter_map(|(k, tr)| line(k, tr, &pos, &boxes, &routed))
+        .collect();
     let mut label_slots: Vec<super::label_layout::LabelSlot> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
     for (k, tr) in d.transitions.iter().enumerate() {
         let Some(clipped) = line(k, tr, &pos, &boxes, &routed) else {
             continue;
         };
-        draw_transition(&mut svg, &clipped, theme);
         if let Some(label) = &tr.label {
             if !clipped.is_empty() {
                 let route = keys[k].and_then(|key| routed.get(&key));
@@ -306,6 +309,21 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
         }
     }
     let label_positions = super::label_layout::layout_edge_labels(&label_slots);
+    let label_boxes: Vec<[f64; 4]> = label_slots
+        .iter()
+        .zip(&label_positions)
+        .map(|(s, &(x, y))| {
+            let (w, h) = s.size;
+            [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0]
+        })
+        .collect();
+    clear_dividers(&mut dividers, &boxes, &label_boxes);
+
+    // Cluster frames first (under nodes/edges) so labels stay legible.
+    draw_composites(&mut svg, d, &boxes, &dividers, theme);
+    for l in &lines {
+        draw_transition(&mut svg, l, theme);
+    }
     for (pos, text) in label_positions.into_iter().zip(labels) {
         crate::svg::label::draw_edge_label(&mut svg, pos, text, theme);
     }

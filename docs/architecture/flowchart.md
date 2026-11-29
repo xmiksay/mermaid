@@ -254,10 +254,22 @@ two already run through separate dummies.
   else the first), flagged in `Graph::cluster_ends` so the layout adds no
   dummies inside that frame, and `resolve_edge_geometry` cuts the route
   where it first reaches the frame (`clusters::cut`): that end becomes a
-  point clip on the border. A member's edge to its own subgraph (or
-  between nested subgraphs) is not laid out: it leaves its frame by the
-  nearest side the title is not on (`side_exit`), or runs centre to
-  centre.
+  point clip on the border. Where two edges are laid out on one pair of
+  nodes (one of them to a subgraph), each end cut at a frame slides along
+  its border past its stand-in's far side — a start one way, an end the
+  other (`Subgraphs::slides`, `paths::slide_cut_ends`) — so the two never
+  draw over each other nor seem to start at the stand-in. A member's edge
+  to its own subgraph is not laid out: it leaves its frame by the nearest
+  side the title is not on (`graph_edges::side_exit`); a subgraph's edge to
+  one holding it (or back) crosses the narrowest gap between their frames'
+  left, right or bottom sides (`graph_edges::nested_exit`).
+- **Titles clear of edges (#397)** (`src/svg/flowchart/titles.rs`): a
+  frame's title sits centred on its top unless a routed edge runs through
+  its text band; then it moves to the free stretch nearest the middle
+  (`TITLE_MARGIN` from any edge). In a vertical flow a frame is at least
+  wide enough for its title beside an edge through its middle. A title
+  with no free stretch stays centred and the edges are routed again with
+  it as an obstacle (`paths::route_edges`), so they go round it.
 - The `[(text)]` database/cylinder shape (`cylinder` in
   `src/svg/flowchart/shapes.rs`, shared by the plain database shape and the
   lined-disk shape) is one continuous closed path — a native `<ellipse>` top

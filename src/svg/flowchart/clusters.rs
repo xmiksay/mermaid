@@ -11,11 +11,14 @@ use crate::svg::graph_edges::cut_at_box;
 use super::edges::EndClip;
 use super::nodes::collect_node_ids;
 use super::route::Pt;
+use super::titles::TITLE_MARGIN;
 use super::{CHAR_W, SUBGRAPH_PAD};
 use crate::svg::metrics::text_width;
 
 /// Room above a frame's members for its title.
 pub(super) const TITLE_H: f64 = 14.0;
+/// How far below a frame's top its title's baseline sits.
+pub(super) const TITLE_BASE: f64 = 18.0;
 
 pub(super) type Boxes = HashMap<String, (f64, f64, f64, f64)>;
 
@@ -115,8 +118,14 @@ impl<'d> Subgraphs<'d> {
             .enumerate()
             .map(|(i, s)| {
                 let label = if s.label.is_empty() { &s.id } else { &s.label };
-                // The title (13px) fits across the frame.
-                let title = text_width(label, CHAR_W, 13.0) + 2.0 * SUBGRAPH_PAD;
+                // The title (13px) fits across the frame — in a vertical
+                // flow beside an edge entering the frame's middle, too.
+                let tw = text_width(label, CHAR_W, 13.0);
+                let title = if horizontal(dir) {
+                    tw + 2.0 * SUBGRAPH_PAD
+                } else {
+                    (tw + 2.0 * SUBGRAPH_PAD).max(2.0 * (tw + 2.0 * TITLE_MARGIN) + 8.0)
+                };
                 Cluster {
                     parent: self.parent[i],
                     nodes: self.direct[i].clone(),
@@ -199,6 +208,41 @@ impl<'d> Subgraphs<'d> {
             .collect()
     }
 
+    /// Per edge, how far to slide its ends cut at a frame along the border:
+    /// two edges laid out on one pair of nodes (one or both to a subgraph)
+    /// would draw over each other, so a start cut at a frame moves past its
+    /// stand-in's far side one way, an end the other way (#397).
+    pub(super) fn slides(&self, sizes: &[(f64, f64)], across: bool) -> Vec<[f64; 2]> {
+        let ends: Vec<Option<(NodeId, NodeId)>> =
+            self.d.edges.iter().map(|e| self.layout_ends(e)).collect();
+        let mut count: HashMap<(NodeId, NodeId), usize> = HashMap::new();
+        for &(u, v) in ends.iter().flatten() {
+            *count.entry((u.min(v), u.max(v))).or_default() += 1;
+        }
+        let half = |n: NodeId| {
+            let s = sizes.get(n as usize).copied().unwrap_or_default();
+            (if across { s.1 } else { s.0 }) / 2.0 + 12.0
+        };
+        self.d
+            .edges
+            .iter()
+            .zip(&ends)
+            .map(|(e, uv)| {
+                let Some(&(u, v)) = uv.as_ref() else {
+                    return [0.0; 2];
+                };
+                if count.get(&(u.min(v), u.max(v))).copied().unwrap_or(0) < 2 {
+                    return [0.0; 2];
+                }
+                let frame = |id: &str| !self.ids.contains_key(id);
+                [
+                    if frame(&e.from) { half(u) } else { 0.0 },
+                    if frame(&e.to) { -half(v) } else { 0.0 },
+                ]
+            })
+            .collect()
+    }
+
     /// The ends edge `e` is laid out between, an end naming a subgraph
     /// standing in for one of its nodes; `None` when it is not laid out (an
     /// end inside the subgraph the other names).
@@ -270,24 +314,18 @@ pub(super) fn cut(pts: &[Pt], f: &EndClip, at_end: bool) -> Option<(Vec<Pt>, End
 /// its left, right and bottom sides (its title sits at the top); `None` when
 /// `p` lies outside.
 pub(super) fn side_exit(f: &EndClip, p: Pt) -> Option<Pt> {
+    crate::svg::graph_edges::side_exit(clip_box(f), p)
+}
+
+/// The box an end clip covers, `[x0, y0, x1, y1]`.
+pub(super) fn clip_box(f: &EndClip) -> [f64; 4] {
     let (c, s) = (f.center, f.size);
-    let (x0, y0, x1, y1) = (
+    [
         c.0 - s.0 / 2.0,
         c.1 - s.1 / 2.0,
         c.0 + s.0 / 2.0,
         c.1 + s.1 / 2.0,
-    );
-    if !(p.0 > x0 && p.0 < x1 && p.1 > y0 && p.1 < y1) {
-        return None;
-    }
-    [
-        (p.0 - x0, (x0, p.1)),
-        (x1 - p.0, (x1, p.1)),
-        (y1 - p.1, (p.0, y1)),
     ]
-    .into_iter()
-    .min_by(|a, b| a.0.total_cmp(&b.0))
-    .map(|(_, q)| q)
 }
 
 #[cfg(test)]

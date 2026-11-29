@@ -7,6 +7,7 @@ use crate::sugiyama::NodeId;
 
 use crate::svg::builder::{curve_basis_path, curve_linear_path, curve_step_path, fnum, SvgBuilder};
 use crate::svg::geometry::{clip_circle, clip_rect, clip_rhombus};
+use crate::svg::graph_edges::nested_exit;
 use crate::svg::theme::Theme;
 
 use super::route::{EdgePath, Pt, ALIGNED_EPS};
@@ -83,6 +84,18 @@ pub(super) fn resolve_edge_geometry(
             if end.shape.is_none() && start.shape.is_some() {
                 if let Some(x) = super::clusters::side_exit(&end, start.center) {
                     return Some((start, point(x), vec![start.center, x]));
+                }
+            }
+            // A subgraph to the one holding it (or back) crosses the gap
+            // between their frames.
+            if start.shape.is_none() && end.shape.is_none() {
+                use super::clusters::clip_box;
+                let (a, b) = (clip_box(&start), clip_box(&end));
+                if let Some((p, q)) = nested_exit(a, b) {
+                    return Some((point(p), point(q), vec![p, q]));
+                }
+                if let Some((p, q)) = nested_exit(b, a) {
+                    return Some((point(q), point(p), vec![q, p]));
                 }
             }
             return Some((start, end, vec![start.center, end.center]));

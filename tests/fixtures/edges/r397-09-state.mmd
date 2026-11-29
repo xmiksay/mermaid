@@ -1,0 +1,18 @@
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Active : start
+  state Active {
+    [*] --> Loading
+    Loading --> Ready : loaded
+    state Ready {
+      [*] --> Waiting
+      Waiting --> Working : job
+      Working --> Waiting : done
+    }
+    Ready --> Loading : reload
+  }
+  Active --> Idle : stop
+  Working --> Error : crash
+  Error --> Idle : reset
+  Idle --> Ready : warm
+  Active --> [*]

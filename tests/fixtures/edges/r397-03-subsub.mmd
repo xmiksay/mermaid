@@ -1,0 +1,15 @@
+flowchart TD
+  subgraph one[One]
+    a --> b
+  end
+  subgraph two[Two]
+    c --> d
+  end
+  subgraph three[Three]
+    e
+  end
+  one --> two
+  two -- "via label" --> three
+  one -. "dotted label" .-> three
+  z[External] -- "into one" --> one
+  three -- "out of three" --> y[Sink]

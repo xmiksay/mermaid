@@ -1,0 +1,18 @@
+flowchart TD
+  start --> a1
+  subgraph L1[Level one]
+    a1 --> b1
+    subgraph L2[Level two]
+      b1 --> c1
+      subgraph L3[Level three]
+        c1 --> d1
+        subgraph L4[Level four]
+          d1 --> e1
+        end
+      end
+    end
+  end
+  e1 --> out1
+  e1 --> out2
+  start --> out2
+  x[Outsider] --> c1

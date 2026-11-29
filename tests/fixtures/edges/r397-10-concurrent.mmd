@@ -1,0 +1,19 @@
+stateDiagram-v2
+  [*] --> Boot
+  Boot --> Running
+  state Running {
+    [*] --> NumOff
+    NumOff --> NumOn : press
+    NumOn --> NumOff : press
+    --
+    [*] --> CapsOff
+    CapsOff --> CapsOn : press
+    CapsOn --> CapsOff : press
+    --
+    [*] --> ScrollOff
+    ScrollOff --> ScrollOn
+  }
+  Running --> Shutdown : power
+  CapsOn --> Panic : overload
+  Panic --> Boot
+  Shutdown --> [*]

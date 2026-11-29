@@ -93,3 +93,12 @@ d403-f238.mmd	0 1
 d403-z05.mmd	0 0
 d397-zones.mmd	0 0
 d397-subg-labels.mmd	0 0
+r397-01-deep.mmd	0 0
+r397-02-siblings.mmd	0 0
+r397-03-subsub.mmd	0 0
+r397-04-bt.mmd	0 0
+r397-05-rl.mmd	0 0
+r397-06-localdir.mmd	0 0
+r397-07-cycle.mmd	0 0
+r397-08-idnode.mmd	0 0
+r397-11-zones-td.mmd	0 0

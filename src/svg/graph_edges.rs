@@ -144,3 +144,43 @@ pub(super) fn cut_at_box(pts: &[Pt], b: [f64; 4], at_end: bool) -> Option<Vec<Pt
     }
     Some(r)
 }
+
+/// Where a line from `p`, inside the frame `b` (`[x0, y0, x1, y1]`), leaves
+/// it by the nearest of its left, right and bottom sides — its title sits
+/// at the top; `None` when `p` lies outside.
+pub(super) fn side_exit(b: [f64; 4], p: Pt) -> Option<Pt> {
+    if !(p.0 > b[0] && p.0 < b[2] && p.1 > b[1] && p.1 < b[3]) {
+        return None;
+    }
+    [
+        (p.0 - b[0], (b[0], p.1)),
+        (b[2] - p.0, (b[2], p.1)),
+        (b[3] - p.1, (p.0, b[3])),
+    ]
+    .into_iter()
+    .min_by(|a, b| a.0.total_cmp(&b.0))
+    .map(|(_, q)| q)
+}
+
+/// The line from frame `inner` out to the frame `outer` holding it (#397):
+/// across the narrowest gap between their left, right or bottom sides
+/// (titles sit at the top), from the middle of the inner side; `None` when
+/// `outer` does not hold `inner`.
+pub(super) fn nested_exit(inner: [f64; 4], outer: [f64; 4]) -> Option<(Pt, Pt)> {
+    let holds = outer[0] <= inner[0]
+        && inner[2] <= outer[2]
+        && outer[1] <= inner[1]
+        && inner[3] <= outer[3];
+    if !holds {
+        return None;
+    }
+    let (cx, cy) = ((inner[0] + inner[2]) / 2.0, (inner[1] + inner[3]) / 2.0);
+    [
+        (inner[0] - outer[0], ((inner[0], cy), (outer[0], cy))),
+        (outer[2] - inner[2], ((inner[2], cy), (outer[2], cy))),
+        (outer[3] - inner[3], ((cx, inner[3]), (cx, outer[3]))),
+    ]
+    .into_iter()
+    .min_by(|a, b| a.0.total_cmp(&b.0))
+    .map(|(_, q)| q)
+}

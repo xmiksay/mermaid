@@ -1,0 +1,12 @@
+flowchart LR
+  subgraph P[Process]
+    p1 --> p2 --> p3
+  end
+  subgraph Q[Queue]
+    q1 --> q2
+  end
+  p3 --> q1
+  q2 --> p1
+  q2 --> x
+  x --> p2
+  x --> x
