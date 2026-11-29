@@ -275,6 +275,18 @@ impl Fences {
         }
     }
 
+    /// Frames hugging their contents wherever those lie: the fallback when
+    /// no legal placement exists.
+    pub(crate) fn hull(w: &Work, x: &[f64], gap: f64) -> Self {
+        let mut f = Fences::new(w, gap);
+        let mut order: Vec<usize> = (0..w.clusters.len()).collect();
+        order.sort_by_key(|&c| std::cmp::Reverse(chain(w, Some(c)).len()));
+        for c in order {
+            f.refresh(w, x, c);
+        }
+        f
+    }
+
     /// Push nodes right, least far, until every layer keeps its order with
     /// its separations and every frame its non-members out; then hug the
     /// frames. `None` when the layers' orders contradict each other (two
@@ -339,6 +351,20 @@ impl Fences {
             f.widen(w, c, (lower[n + 2 * c], lower[n + 2 * c + 1]));
         }
         Some(f)
+    }
+}
+
+/// Push every layer's nodes right, least far, until each is its gap
+/// clear of the one before (frames ignored).
+pub(crate) fn pack(w: &Work, x: &mut [f64], gap: f64) {
+    for layer in &w.layers {
+        let mut prev: Option<usize> = None;
+        for &v in layer.iter().filter(|&&v| w.border[v].is_none()) {
+            if let Some(u) = prev {
+                x[v] = x[v].max(x[u] + (w.w[u] + w.w[v]) / 2.0 + gap);
+            }
+            prev = Some(v);
+        }
     }
 }
 

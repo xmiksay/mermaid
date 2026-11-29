@@ -10,7 +10,7 @@
 //! tightly balanced as full Brandes-Köpf. The public API does not change if
 //! we swap implementations later.
 
-use super::fence::Fences;
+use super::fence::{pack, Fences};
 use super::work::{Side, Work};
 use super::LayoutConfig;
 
@@ -64,7 +64,10 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
     // Phase 1: pack each layer left-to-right at minimum gap, centering each node.
     let mut x = vec![0.0_f64; n];
     let mut fences = None;
-    if w.clusters.is_empty() {
+    if !w.clusters.is_empty() {
+        fences = Fences::legalize(w, &mut x, node_gap);
+    }
+    if fences.is_none() {
         for layer in &w.layers {
             let mut cursor = 0.0;
             for &v in layer {
@@ -72,8 +75,6 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                 cursor += w.w[v] + node_gap;
             }
         }
-    } else {
-        fences = Fences::legalize(w, &mut x, node_gap);
     }
 
     // A node widened for labelled loops lines up by its own centre, at the
@@ -179,7 +180,13 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
         follow_rows(w, &mut x, &pad, node_gap);
     }
     if !w.clusters.is_empty() {
-        fences = Fences::legalize(w, &mut x, node_gap).or(fences);
+        fences = Fences::legalize(w, &mut x, node_gap);
+        // Orders the legal pass cannot satisfy (ordering rules them out):
+        // keep every layer's nodes apart at least, frames round their own.
+        if fences.is_none() {
+            pack(w, &mut x, node_gap);
+            fences = Some(Fences::hull(w, &x, node_gap));
+        }
     }
     if let Some(f) = &fences {
         for (xv, b) in x.iter_mut().zip(&w.border) {
