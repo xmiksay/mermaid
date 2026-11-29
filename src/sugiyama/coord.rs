@@ -117,6 +117,9 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                 let layer = &w.layers[li];
                 let row = w.label_row.get(li).copied().unwrap_or(false);
                 for (i, &v) in layer.iter().enumerate() {
+                    if w.border[v].is_some() {
+                        continue;
+                    }
                     let target = if row {
                         match row_target(w, &x, (&pad, &boxed), &row_ends[v], node_gap) {
                             Some(t) => t,
@@ -151,7 +154,7 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                         median + pad[v]
                     };
 
-                    let (left_bound, right_bound) = match &fences {
+                    let (left_bound, right_bound) = match fences.as_mut() {
                         Some(f) => f.bounds(w, &x, layer, i),
                         None => plain_bounds(w, &x, layer, i, node_gap),
                     };
@@ -160,9 +163,10 @@ fn assign_x(w: &mut Work, node_gap: f64, max_iter: usize) {
                     if delta > max_shift {
                         max_shift = delta;
                     }
+                    let old = x[v];
                     x[v] = clamped;
                     if let Some(f) = fences.as_mut() {
-                        f.moved(w, &x, v);
+                        f.moved(w, &x, v, old);
                     }
                 }
             }
