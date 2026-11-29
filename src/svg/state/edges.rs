@@ -7,6 +7,7 @@ use crate::parse::{State, StateKind, StateTransition};
 use crate::sugiyama::NodeId;
 use crate::svg::builder::{curve_basis_path, SvgBuilder};
 use crate::svg::geometry::{clip_circle, clip_polyline, clip_rect, clip_rhombus};
+use crate::svg::graph_edges::cut_at_box;
 use crate::svg::theme::Theme;
 
 use super::composite::endpoint_clip;
@@ -31,7 +32,31 @@ pub(super) fn transition_line(
     let mut start = endpoint_clip(&tr.from, id_to_u32, states, sizes, pos, boxes)?;
     let mut end = endpoint_clip(&tr.to, id_to_u32, states, sizes, pos, boxes)?;
     let straight = vec![start.center, end.center];
-    let pts = route.unwrap_or(&straight);
+    let mut pts = route.unwrap_or(&straight).clone();
+    // An end at a composite was laid out to a state inside it: the route
+    // stops where it reaches the frame (#397), a point clip there.
+    if route.is_some() {
+        for (clip, at_end) in [(&mut end, true), (&mut start, false)] {
+            if clip.kind.is_some() {
+                continue;
+            }
+            let (c, s) = (clip.center, clip.size);
+            let b = [
+                c.0 - s.0 / 2.0,
+                c.1 - s.1 / 2.0,
+                c.0 + s.0 / 2.0,
+                c.1 + s.1 / 2.0,
+            ];
+            if let Some(r) = cut_at_box(&pts, b, at_end) {
+                let x = if at_end { r.last() } else { r.first() };
+                if let Some(&x) = x {
+                    (clip.center, clip.size) = (x, (0.0, 0.0));
+                }
+                pts = r;
+            }
+        }
+    }
+    let pts = &pts;
     // A labelled self-loop ends on the line of its square run (off the
     // centre): clipped toward that end, it meets the face square-on.
     if tr.from == tr.to && tr.label.is_some() {

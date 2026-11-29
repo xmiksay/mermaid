@@ -123,3 +123,24 @@ pub(super) fn centre_loops(
 pub(super) fn label_size(text: &str, font_size: f64) -> Pt {
     (super::metrics::text_width(text, 7.0, font_size) + 8.0, 18.0)
 }
+
+/// A route laid out to a node inside the box `b` (`[x0, y0, x1, y1]`), cut
+/// where it first enters the box from its far end: its end at `at_end`, else
+/// its start, now on the border (#397). `None` when it never enters.
+pub(super) fn cut_at_box(pts: &[Pt], b: [f64; 4], at_end: bool) -> Option<Vec<Pt>> {
+    let e = 1e-6;
+    let inside = |p: Pt| p.0 > b[0] - e && p.0 < b[2] + e && p.1 > b[1] - e && p.1 < b[3] + e;
+    let mut r = pts.to_vec();
+    if !at_end {
+        r.reverse();
+    }
+    // A route the layout already stopped on the border counts as entering.
+    let i = r.windows(2).position(|w| !inside(w[0]) && inside(w[1]))?;
+    let x = crate::sugiyama::box_entry(r[i], r[i + 1], b);
+    r.truncate(i + 1);
+    r.push(x);
+    if !at_end {
+        r.reverse();
+    }
+    Some(r)
+}

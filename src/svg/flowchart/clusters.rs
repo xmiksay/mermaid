@@ -5,7 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::parse::{FlowDirection, FlowEdge, FlowchartDiagram};
-use crate::sugiyama::{box_entry, Cluster, Layout, NodeId};
+use crate::sugiyama::{Cluster, Layout, NodeId};
+use crate::svg::graph_edges::cut_at_box;
 
 use super::edges::EndClip;
 use super::nodes::collect_node_ids;
@@ -255,20 +256,8 @@ pub(super) fn cut(pts: &[Pt], f: &EndClip, at_end: bool) -> Option<(Vec<Pt>, End
         c.0 + s.0 / 2.0,
         c.1 + s.1 / 2.0,
     ];
-    let e = 1e-6;
-    let inside = |p: Pt| p.0 > b[0] - e && p.0 < b[2] + e && p.1 > b[1] - e && p.1 < b[3] + e;
-    let mut r = pts.to_vec();
-    if !at_end {
-        r.reverse();
-    }
-    // A route the layout already stopped on the border counts as entering.
-    let i = r.windows(2).position(|w| !inside(w[0]) && inside(w[1]))?;
-    let x = box_entry(r[i], r[i + 1], b);
-    r.truncate(i + 1);
-    r.push(x);
-    if !at_end {
-        r.reverse();
-    }
+    let r = cut_at_box(pts, b, at_end)?;
+    let x = if at_end { r.last() } else { r.first() }.copied()?;
     let end = EndClip {
         center: x,
         size: (0.0, 0.0),

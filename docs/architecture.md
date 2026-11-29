@@ -184,10 +184,11 @@ ends sharing a point do not run doubled (within 6px for 30px past the first
 the named fans, else per fixture against `baseline-fans.txt`
 (`doubled,crossing`; flowchart and state; parallel edges between the
 same two nodes, one route drawn more than once, are not doubled). Every
-label and fan baseline is at or below master's count, except three kept
-above it on purpose: `state/06-history-shallow-and-deep` labels (7
-overlaps against 6 — the extra ones sit on edges to a composite, which
-the layout does not see yet, #397), `labeltangle` fans (12 crossing ends
+label and fan baseline is at or below master's count, except four kept
+above it on purpose: `d403-f238` and `d403-z05` fans (one more pair of
+crossing ends each — random stress graphs whose `Group` frame drew over
+non-members on master; laid out compound since #397, a pair of ends of
+different kinds lands crossed by one node), `labeltangle` fans (12 crossing ends
 against 0 — master drew all twenty parallel edges as one line, which
 cannot cross; its labels went from 92 overlaps to 0) and
 `d403-invis-labels` fans (one doubled pair against none — two bare ends
@@ -426,8 +427,8 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   — a plain one starts on the top face — is set to start and end there
   (`graph_edges::centre_loops`, plain loops only). The canvas holds every placed label
   (`graph_edges::label_corners`, also requirement). Edges that the layout
-  never sees (a member to its own subgraph, a composite cluster) and edges
-  to a subgraph keep the midpoint placement.
+  never sees (a member to its own subgraph or composite) and edges to a
+  subgraph or composite keep the midpoint placement.
 - **Clusters (#397)** — `Graph::clusters` (parent, direct member nodes,
   frame padding `[top, bottom, left, right]` and least size in layout
   space, `transpose`/`mirror` for a local direction across the diagram's)
