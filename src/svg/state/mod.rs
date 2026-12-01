@@ -145,6 +145,7 @@ pub(crate) fn render(d: &StateDiagram, theme: &Theme) -> String {
             &loop_room,
         ),
         cluster_ends: comps.cluster_ends(&set.index),
+        ..Graph::default()
     };
     let layout = layout_with(&g, &LayoutConfig::default()).unwrap_or_default();
     let raw_h = layout.height;

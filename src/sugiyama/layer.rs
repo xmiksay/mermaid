@@ -12,11 +12,13 @@ use super::work::{InternalEdge, Work};
 /// clusters, else (`LayoutConfig::pull_sources`) sources pulled down. Then
 /// dummies are inserted.
 pub(crate) fn assign(w: &mut Work, pull_sources: bool) {
-    let topo = rank_longest_path(w);
-    if !w.clusters.is_empty() {
-        super::balance::balance(w);
-    } else if pull_sources {
-        pull_sources_down(w, &topo);
+    if !take_given(w) {
+        let topo = rank_longest_path(w);
+        if !w.clusters.is_empty() {
+            super::balance::balance(w);
+        } else if pull_sources {
+            pull_sources_down(w, &topo);
+        }
     }
     let label_layer = super::labels::open_rows(w);
     let nested = !w.clusters.is_empty();
@@ -28,6 +30,24 @@ pub(crate) fn assign(w: &mut Work, pull_sources: bool) {
         super::nest::add_borders(w);
     }
     rebuild_layers(w);
+}
+
+/// Take the caller's ranks (`Graph::rank`) when they cover every node and
+/// every edge runs to a higher rank.
+fn take_given(w: &mut Work) -> bool {
+    let Some((given, room)) = w.given.clone() else {
+        return false;
+    };
+    let down = w
+        .edges
+        .iter()
+        .all(|e| w.self_loop[e.original] || given.get(e.src) < given.get(e.dst));
+    let usable = down && given.len() == w.node_count();
+    if usable {
+        w.rank = given;
+        w.gap_room = room;
+    }
+    usable
 }
 
 /// Longest-path ranking; returns the topological order it used.

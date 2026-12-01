@@ -33,6 +33,12 @@ pub struct Graph {
     /// the cluster at each end, `[from, to]`. Such an edge is cut at the
     /// frame, so it gets no dummies inside it.
     pub cluster_ends: HashMap<usize, [Option<usize>; 2]>,
+    /// Ranks the caller worked out, by node. Used instead of the layout's
+    /// own ranking (and frame balancing) when every node has one and every
+    /// edge runs to a higher rank; only their order matters.
+    pub rank: HashMap<NodeId, usize>,
+    /// With `rank`: extra room in the gap below a rank, by rank.
+    pub gap_room: HashMap<usize, f64>,
 }
 
 /// One subgraph frame: its parent (an index into [`Graph::clusters`]), its
@@ -151,6 +157,9 @@ pub struct LayoutConfig {
     /// After the barycenter sweeps, swap adjacent nodes in a layer while
     /// that removes crossings (the classic "transpose" refinement).
     pub transpose: bool,
+    /// Keep every edge on one side of each frame it passes beside
+    /// (`sides.rs`), so no edge cuts through a frame holding neither end.
+    pub frame_sides: bool,
 }
 
 impl Default for LayoutConfig {
@@ -162,6 +171,7 @@ impl Default for LayoutConfig {
             max_coord_iter: 24,
             pull_sources: false,
             transpose: false,
+            frame_sides: false,
         }
     }
 }
@@ -189,6 +199,7 @@ mod nest;
 mod nest_order;
 mod order;
 mod route;
+mod sides;
 mod work;
 
 #[cfg(test)]
@@ -205,6 +216,7 @@ fn layout_core(g: &Graph, cfg: &LayoutConfig) -> Result<Layout, LayoutError> {
     labels::reserve_loops(&mut w, &g.edge_label);
     cycle::remove(&mut w);
     layer::assign(&mut w, cfg.pull_sources);
+    w.frame_sides = cfg.frame_sides;
     order::minimize_crossings(&mut w, cfg.max_crossing_iter, cfg.transpose);
     coord::assign(&mut w, cfg);
     Ok(route::build(&w))

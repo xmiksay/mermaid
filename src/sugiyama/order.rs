@@ -31,6 +31,9 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
         }
         if nested {
             align(w);
+            if w.frame_sides {
+                super::sides::keep_sides(w);
+            }
         }
         let c = count_crossings(w);
         if c < best_crossings {
@@ -72,6 +75,9 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
     }
     if transpose {
         transpose_layers(w);
+    }
+    if nested && w.frame_sides {
+        super::sides::keep_sides(w);
     }
 }
 
