@@ -146,7 +146,8 @@ fn generated_corpus_holds_every_invariant() {
     // The first 120 seeds, plus seeds the review's wider runs caught (and
     // the #400 rework's: every seed to 599 passes `sweep_corpus_seeds`).
     let regressions = [
-        123, 144, 153, 294, 364, 394, 411, 426, 435, 438, 450, 457, 481, 504, 515, 560, 562, 592,
+        100, 121, 122, 123, 128, 144, 153, 195, 249, 294, 325, 364, 394, 411, 426, 435, 438, 450,
+        457, 461, 481, 504, 515, 560, 562, 592,
     ];
     for seed in (0..120).chain(regressions) {
         let src = generated(seed);

@@ -144,3 +144,51 @@ pub(super) fn check_no_shared_stretch(s: &Scene) {
         }
     }
 }
+
+/// The straight runs across (`true`) or down the page in `line`, at least
+/// 20px long: `(across, at, from, to)`.
+fn runs(line: &[Pt]) -> Vec<(bool, f64, f64, f64)> {
+    let mut out = Vec::new();
+    for across in [true, false] {
+        let along = |p: Pt| if across { p.0 } else { p.1 };
+        let level = |p: Pt| if across { p.1 } else { p.0 };
+        let mut k = 0;
+        while k + 1 < line.len() {
+            let mut j = k;
+            while j + 1 < line.len() && (level(line[j + 1]) - level(line[k])).abs() < 0.5 {
+                j += 1;
+            }
+            let (a, b) = (along(line[k]), along(line[j]));
+            if (b - a).abs() >= 20.0 {
+                out.push((across, level(line[k]), a.min(b), a.max(b)));
+            }
+            k = j.max(k + 1);
+        }
+    }
+    out
+}
+
+/// Straight runs of two relations that lie side by side read as one line
+/// unless they keep apart: no two run along each other within 8px for 40px
+/// or more (#400: tracks packed 4px apart).
+pub(super) fn check_run_separation(s: &Scene) {
+    let all: Vec<Vec<(bool, f64, f64, f64)>> = s.rels.iter().map(|p| runs(&p.line)).collect();
+    for (i, a) in all.iter().enumerate() {
+        for (j, b) in all.iter().enumerate().skip(i + 1) {
+            for &(xa, la, fa, ta) in a {
+                for &(xb, lb, fb, tb) in b {
+                    let overlap = ta.min(tb) - fa.max(fb);
+                    let gap = (la - lb).abs();
+                    assert!(
+                        xa != xb || gap >= 8.0 || overlap < 40.0,
+                        "{} -> {} and {} -> {} run {gap:.1}px apart for {overlap:.0}px",
+                        s.rels[i].rel.from,
+                        s.rels[i].rel.to,
+                        s.rels[j].rel.from,
+                        s.rels[j].rel.to
+                    );
+                }
+            }
+        }
+    }
+}

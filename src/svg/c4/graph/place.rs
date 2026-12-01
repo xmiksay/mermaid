@@ -30,9 +30,14 @@ pub(super) struct Lay<'a> {
 impl Lay<'_> {
     /// The placement `layout` gives `g` (built with `edges`), how much
     /// wider (screen space) each frame needs to be for the routes passing
-    /// its header, and how much deeper the most crowded gap's tracks want
-    /// it.
-    pub fn place(&self, g: &Graph, edges: &[Edge], layout: &Layout) -> (Placement, Vec<f64>, f64) {
+    /// its header, and how much deeper each crowded gap's tracks want it, by
+    /// the rank above the gap (`Graph::gap_room`).
+    pub fn place(
+        &self,
+        g: &Graph,
+        edges: &[Edge],
+        layout: &Layout,
+    ) -> (Placement, Vec<f64>, HashMap<usize, f64>) {
         let Lay {
             m,
             rels,
@@ -101,7 +106,14 @@ impl Lay<'_> {
                 })
             })
             .collect();
-        let offsets = face_offsets(&polys, &ends);
+        // Left-right, a self-loop goes on an in/out face, among the ends.
+        let looped = |v: usize| {
+            dir.lr
+                && m.leaves
+                    .get(v)
+                    .is_some_and(|el| rels.iter().any(|r| r.from == r.to && r.from == el.alias))
+        };
+        let offsets = face_offsets(&polys, &ends, looped);
         // Each laid-out relation: (its edge, its context, its polyline with
         // its ends moved to their spots on the faces).
         let mut laid: Vec<(usize, Option<usize>, Vec<Pt>)> = Vec::new();
@@ -158,7 +170,24 @@ impl Lay<'_> {
         swap(&mut routes);
         let lack = headers::pass_headers(&mut routes, &screen);
         swap(&mut routes);
-        let crowd = tracks::retrack(&mut routes, |y| lanes.gap_of(y));
+        let crowded = tracks::retrack(&mut routes, |y| lanes.gap_of(y));
+        // Each crowded gap by the rank above it: the deepest rank laid out
+        // with the whole diagram (not inside a boundary laid out apart)
+        // whose nodes sit above it.
+        let mut levels: Vec<(f64, usize)> = g
+            .nodes
+            .iter()
+            .filter(|&&v| lanes.ctx(v).is_none())
+            .filter_map(|v| Some((layout.node_pos.get(v)?.1, *g.rank.get(v)?)))
+            .collect();
+        levels.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut crowd: HashMap<usize, f64> = HashMap::new();
+        for (y, lack) in crowded {
+            if let Some(&(_, r)) = levels.iter().rev().find(|l| l.0 < y) {
+                let at = crowd.entry(r).or_insert(0.0);
+                *at = at.max(lack);
+            }
+        }
         bow_apart(&mut routes, &leaf);
         let mut routes: Vec<Option<Vec<Pt>>> = routes
             .into_iter()

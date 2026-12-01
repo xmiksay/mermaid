@@ -16,6 +16,8 @@ use super::Placement;
 
 /// How close a detour may pass a shape it does not end on.
 const HUG: f64 = 4.0;
+/// How far inside a frame's border a line passing it may come.
+const FRAME_SKIN: f64 = 2.0;
 
 /// Least spacing between parallel straight connectors joining the same two
 /// shapes, and how far inside each shape their shifted ends must stay.
@@ -270,12 +272,26 @@ pub(super) fn straight_routes(
         let Some((path, start, end)) = &straight[i] else {
             continue;
         };
+        // A frame holding neither end is in the way as a whole (#400).
+        let holds = |f: Rect, r: Rect| {
+            r.0 >= f.0 - 0.5
+                && r.1 >= f.1 - 0.5
+                && r.0 + r.2 <= f.0 + f.2 + 0.5
+                && r.1 + r.3 <= f.1 + f.3 + 0.5
+        };
+        let foreign = placement
+            .boundaries
+            .iter()
+            .map(|b| b.rect)
+            .filter(|&f| !holds(f, start.1) && !holds(f, end.1))
+            .map(|f| inflate(f, -FRAME_SKIN));
         let obstacles: Vec<Rect> = placement
             .leaves
             .iter()
             .map(|(_, rect)| *rect)
             .filter(|&rect| rect != start.1 && rect != end.1)
             .chain(headers.iter().copied())
+            .chain(foreign)
             .collect();
         if !blocked(path, &obstacles) {
             continue;

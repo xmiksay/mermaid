@@ -175,14 +175,16 @@ fn on_outline(o: outline::Outline, r: Rect, p: (f64, f64)) -> bool {
 /// Every invariant at once: labels clear shapes, headers and each other;
 /// frames hold their members; relation ends sit on their endpoints' drawn
 /// outlines; no line runs through any shape, its own endpoints included, or
-/// hugs a shape's border; no line doubles back on itself; and no line
-/// crosses a boundary's header text.
+/// hugs a shape's border; no line runs inside a frame holding neither of
+/// its ends; no line doubles back on itself; and no line crosses a
+/// boundary's header text.
 pub(super) fn check_scene(d: &C4Diagram) {
     let s = scene(d);
     let p = &s.placement;
     check_frames(d, p);
     super::lines::check_arrowheads(&s);
     super::lines::check_no_shared_stretch(&s);
+    super::lines::check_run_separation(&s);
 
     let headers: Vec<(&str, Rect)> = p
         .boundaries
@@ -237,6 +239,25 @@ pub(super) fn check_scene(d: &C4Diagram) {
                 hug <= 10.0,
                 "{tag} runs {hug:.0}px along {}'s border",
                 el.alias
+            );
+        }
+        for b in &p.boundaries {
+            let Some(el) = all_elements(d)
+                .into_iter()
+                .find(|e| e.alias == b.alias && e.boundary_kind.is_some())
+            else {
+                continue;
+            };
+            let inside = members(el);
+            let holds = |a: &str| a == b.alias || inside.contains(&a);
+            if holds(&r.from) || holds(&r.to) {
+                continue;
+            }
+            let through = inside_length(&plan.line, outline::Outline::RoundRect(0.0), b.rect);
+            assert!(
+                through <= 1.0,
+                "{tag} runs {through:.0}px inside the {} frame",
+                b.alias
             );
         }
         if let Some(at) = spike(&plan.line) {

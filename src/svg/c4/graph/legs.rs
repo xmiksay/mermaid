@@ -44,6 +44,13 @@ struct SegIndex {
 
 const CELL: f64 = 64.0;
 
+/// A leg straight across or down the page: a track or a column, kept apart
+/// from its neighbours by construction (`tracks`, the layout), so never
+/// bowed.
+fn square(a: Pt, b: Pt) -> bool {
+    (a.0 - b.0).abs() < 0.5 || (a.1 - b.1).abs() < 0.5
+}
+
 fn cells_of(a: Pt, b: Pt) -> impl Iterator<Item = (i64, i64)> {
     let cell = |v: f64| (v / CELL).floor() as i64;
     let (x0, x1) = (cell(a.0.min(b.0) - NEAR), cell(a.0.max(b.0) + NEAR));
@@ -58,7 +65,11 @@ impl SegIndex {
             cells: HashMap::new(),
         };
         for (i, r) in routes.iter().enumerate() {
-            for w in r.iter().flat_map(|r| r.windows(2)) {
+            for w in r
+                .iter()
+                .flat_map(|r| r.windows(2))
+                .filter(|w| !square(w[0], w[1]))
+            {
                 let n = index.segs.len();
                 index.segs.push((i, w[0], w[1]));
                 for c in cells_of(w[0], w[1]) {
@@ -138,11 +149,15 @@ pub(super) fn bow_apart(routes: &mut [Option<Vec<Pt>>], shapes: &[Rect]) {
         for j in 0..routes.len() {
             let Some(rj) = &routes[j] else { continue };
             let hit = rj.windows(2).enumerate().find_map(|(k, w)| {
+                if square(w[0], w[1]) {
+                    return None;
+                }
                 let fresh = dirty.iter().filter(|&&i| i < j).flat_map(|&i| {
                     routes[i]
                         .iter()
                         .flat_map(|r| r.windows(2))
                         .map(move |v| (i, v[0], v[1]))
+                        .filter(|&(_, c, d)| !square(c, d))
                         .filter(|&(_, c, d)| {
                             c.0.min(d.0) <= w[0].0.max(w[1].0) + NEAR
                                 && w[0].0.min(w[1].0) <= c.0.max(d.0) + NEAR
