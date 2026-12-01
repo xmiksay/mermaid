@@ -59,7 +59,8 @@ pub(super) fn place_labels(
     }
     for b in &placement.boundaries {
         let (x, y, w, h) = b.rect;
-        obstacles.add_rect((x, y, w, BOUNDARY_HEADER_H));
+        // Kept off the header's lower edge as off a shape's, never flush.
+        obstacles.add_rect((x, y, w, BOUNDARY_HEADER_H + SHAPE_CLEARANCE));
         // A label must not straddle a boundary's dashed border either.
         let t = FRAME_EDGE_CLEARANCE;
         for edge in [

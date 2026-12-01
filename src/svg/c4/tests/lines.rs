@@ -192,3 +192,151 @@ pub(super) fn check_run_separation(s: &Scene) {
         }
     }
 }
+
+/// Where `line` turns back across the page: a stretch of more than `TURN`
+/// one way across, then one as long the other way (#400: routes passing a
+/// header went past it and came back, or jogged sideways into a face).
+/// Two reversals are forced, not flagged: stepping round a shape or frame
+/// (`shapes`) one way, then back; and, once per end (`ends`: source, target), getting
+/// past the header of a frame (`heads`: frame, header text) holding that
+/// end, with the stretch on the end's side inside that frame. A route
+/// passing nested headers one at a time, back and forth, takes a second
+/// such turn at one end and is flagged.
+pub(super) fn backtrack(
+    line: &[Pt],
+    shapes: &[Rect],
+    heads: &[(Rect, Rect)],
+    ends: [Rect; 2],
+) -> Option<Pt> {
+    const TURN: f64 = 20.0;
+    const WIGGLE: f64 = 4.0;
+    // Stretches as (from x, to x, last point's index).
+    let mut runs: Vec<(f64, f64, usize)> = Vec::new();
+    let &first = line.first()?;
+    let (mut start, mut ext, mut dir, mut at) = (first.0, first.0, 0.0_f64, 0);
+    for (k, p) in line.iter().enumerate().skip(1) {
+        let d = p.0 - ext;
+        if dir == 0.0 {
+            if d.abs() > WIGGLE {
+                (dir, ext, at) = (d.signum(), p.0, k);
+            }
+        } else if d * dir > 0.0 {
+            (ext, at) = (p.0, k);
+        } else if -d * dir > WIGGLE {
+            runs.push((start, ext, at));
+            (start, ext, dir, at) = (ext, p.0, -dir, k);
+        }
+    }
+    runs.push((start, ext, at));
+    let holds = |f: &Rect, r: &Rect| {
+        r.0 >= f.0 && r.1 >= f.1 && r.0 + r.2 <= f.0 + f.2 && r.1 + r.3 <= f.1 + f.3
+    };
+    let inside = |f: &Rect, p: Pt| p.0 > f.0 && p.0 < f.0 + f.2 && p.1 > f.1 && p.1 < f.1 + f.3;
+    let mut used = [false; 2];
+    for (n, w) in runs.windows(2).enumerate() {
+        let ((a0, a1, ka), (b0, b1, kb)) = (w[0], w[1]);
+        // Where the leaving stretch starts and the arriving one ends.
+        let start = line[n.checked_sub(1).map_or(0, |m| runs[m].2)];
+        let finish = line[kb];
+        if (a1 - a0).abs() <= TURN || (b1 - b0).abs() <= TURN {
+            continue;
+        }
+        // The stretch between: from the first run's turn to where the
+        // second run is `TURN` away from its column (a drawn curve leaves it
+        // gradually).
+        let turn = line[ka];
+        let lift = line[ka..]
+            .iter()
+            .take_while(|p| (p.0 - turn.0).abs() <= TURN)
+            .last()
+            .copied()
+            .unwrap_or(turn);
+        let (lo, hi) = (turn.1.min(lift.1), turn.1.max(lift.1));
+        let beside = |r: &Rect| {
+            r.1 < hi - 1.0 && r.1 + r.3 > lo + 1.0 && (turn.0 < r.0 || turn.0 > r.0 + r.2)
+        };
+        if shapes.iter().any(beside) {
+            continue;
+        }
+        let past = |end: usize, at: Pt| {
+            !used[end]
+                && heads
+                    .iter()
+                    .any(|(f, h)| beside(h) && holds(f, &ends[end]) && inside(f, at))
+        };
+        if past(0, start) {
+            used[0] = true;
+        } else if past(1, finish) {
+            used[1] = true;
+        } else {
+            return Some(turn);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod backtrack_tests {
+    use super::*;
+
+    // A frame 40..440 × 100..400 whose header text spans 54..300 × 104..140,
+    // holding a shape 150..350 × 300..380.
+    const FRAME: Rect = (40.0, 100.0, 400.0, 300.0);
+    const HEAD: Rect = (54.0, 104.0, 246.0, 36.0);
+    const SHAPE: Rect = (150.0, 300.0, 200.0, 80.0);
+    const AWAY: Rect = (150.0, -100.0, 200.0, 60.0);
+
+    #[test]
+    fn one_pass_past_a_header_into_its_shape_is_forced() {
+        // Down from above, right of the header, back left into the shape.
+        let line = [
+            (200.0, -40.0),
+            (320.0, 60.0),
+            (320.0, 160.0),
+            (200.0, 200.0),
+            (200.0, 300.0),
+        ];
+        assert_eq!(backtrack(&line, &[], &[(FRAME, HEAD)], [AWAY, SHAPE]), None);
+    }
+
+    #[test]
+    fn passing_nested_headers_back_and_forth_is_flagged() {
+        // Out of an inner frame right of its header, back left inside the
+        // outer one, then right again past the outer header (#400 r4).
+        let inner: Rect = (60.0, 200.0, 360.0, 190.0);
+        let inner_head: Rect = (74.0, 204.0, 200.0, 36.0);
+        let line = [
+            (200.0, 300.0),
+            (200.0, 260.0),
+            (290.0, 250.0),
+            (290.0, 190.0),
+            (100.0, 180.0),
+            (100.0, 150.0),
+            (320.0, 90.0),
+            (320.0, -40.0),
+        ];
+        let heads = [(FRAME, HEAD), (inner, inner_head)];
+        assert!(backtrack(&line, &[], &heads, [SHAPE, AWAY]).is_some());
+    }
+
+    #[test]
+    fn a_jog_into_a_face_is_flagged() {
+        // Right 50px, then back left into the end: no header, no shape.
+        let line = [
+            (0.0, 0.0),
+            (0.0, 100.0),
+            (50.0, 110.0),
+            (50.0, 150.0),
+            (10.0, 160.0),
+        ];
+        let far: Rect = (-30.0, 160.0, 80.0, 40.0);
+        assert!(backtrack(&line, &[], &[], [AWAY, far]).is_some());
+    }
+
+    #[test]
+    fn stepping_round_a_shape_and_back_is_not() {
+        let line = [(0.0, 0.0), (80.0, 40.0), (80.0, 200.0), (0.0, 240.0)];
+        let block: Rect = (-40.0, 60.0, 100.0, 120.0);
+        assert_eq!(backtrack(&line, &[block], &[], [AWAY, AWAY]), None);
+    }
+}

@@ -1,10 +1,12 @@
 //! Keeping routes off the boundaries' header text: a route that would cross
-//! one enters the frame right of it and turns in the corridor beneath.
+//! one enters the frame beside it (`header_side` picks which side) and
+//! turns in the corridor beneath.
 
 use super::super::super::label_layout::segment_rect_overlap;
 use super::super::outline::{Rect, Span};
 use super::super::{BOUNDARY_HDR, BOUNDARY_PAD};
 use super::frames::{EDGE_GAP, HEADER_ROUTE_ROOM};
+use super::header_side::{drops_straight, passes_left};
 use super::Pt;
 
 /// Clearance a passing route keeps from the header text, and the spacing
@@ -55,7 +57,11 @@ fn crossing(r: &[Pt], f: Span, h: Rect) -> Option<(usize, usize)> {
 /// past one header are ordered by the column they reach, the leftmost
 /// passing nearest and shallowest, so they never cross each other.
 /// Returns how much wider each frame needs to be to hold them all.
-pub(super) fn pass_headers(routes: &mut [Option<Vec<Pt>>], frames: &[(Span, Rect)]) -> Vec<f64> {
+pub(super) fn pass_headers(
+    routes: &mut [Option<Vec<Pt>>],
+    frames: &[(Span, Rect)],
+    shapes: &[Rect],
+) -> Vec<f64> {
     let mut lack = vec![0.0; frames.len()];
     // Inner frames first (`frames` lists parents before children): a route
     // moved past an inner header often clears its parent's too.
@@ -78,29 +84,128 @@ pub(super) fn pass_headers(routes: &mut [Option<Vec<Pt>>], frames: &[(Span, Rect
                 .map_or(0.0, |p| p.0)
         };
         passing.sort_by(|a, b| column(a).total_cmp(&column(b)));
-        let ids: Vec<usize> = passing.iter().map(|p| p.0).collect();
         // A passing route must not drop past the header beside where
-        // another one runs on into the frame.
+        // another one (by route) runs through the frame's top, under its
+        // header or down beside it, as placed so far.
         let columns: Vec<f64> = passing.iter().map(column).collect();
-        let taken: Vec<f64> = routes
+        let floor = f.y0 + BOUNDARY_PAD + BOUNDARY_HDR + HEADER_ROUTE_ROOM;
+        // Beside the frame's left side too, where routes pass on the left.
+        let lane = f.x0 - HEADER_ROUTE_ROOM;
+        let mut taken: Vec<(usize, f64)> = routes
+            .iter()
+            .enumerate()
+            .filter_map(|(n, r)| Some((n, r.as_ref()?)))
+            .flat_map(|(n, r)| {
+                let band = r
+                    .iter()
+                    .filter(|p| p.1 > f.y0 && p.1 < floor && p.0 > lane && p.0 < f.x1)
+                    .map(move |p| (n, p.0));
+                r.windows(2)
+                    .filter_map(move |w| Some((n, top_crossing(w[0], w[1], f)?)))
+                    .chain(band)
+            })
+            .chain(passing.iter().zip(&columns).map(|(p, &x)| (p.0, x)))
+            .collect();
+        // Each passes on the side its route comes from: right of the header
+        // through the top, or — arriving from the left — down beside the
+        // frame and in through its left side, so it never runs past the
+        // header and back.
+        let right_of = h.0 + h.2 + HEADER_CLEAR;
+        let left_of = f.x0 - EDGE_GAP;
+        let ends: Vec<Pt> = routes
+            .iter()
+            .flatten()
+            .flat_map(|r| [r.first(), r.last()])
+            .flatten()
+            .copied()
+            .collect();
+        let straight: Vec<bool> = passing
+            .iter()
+            .map(|&(n, o, i)| {
+                routes[n]
+                    .as_ref()
+                    .is_some_and(|r| drops_straight(r, (o, i), right_of, shapes, &ends))
+            })
+            .collect();
+        let leftward: Vec<bool> = passing
+            .iter()
+            .zip(&columns)
+            .zip(&straight)
+            .map(|((&(n, o, i), &own), &straight)| {
+                !straight
+                    && routes[n]
+                        .as_ref()
+                        .is_some_and(|r| passes_left(r, (o, i), own, (left_of, right_of)))
+            })
+            .collect();
+        let count = passing.len();
+        let lefts: Vec<usize> = (0..count).rev().filter(|&k| leftward[k]).collect();
+        // Left: the one dropping furthest right passes nearest and
+        // shallowest, the others nested outside it.
+        // Corridor depths already run along under the header by routes not
+        // passing it here (placed by an earlier pass): kept clear of too.
+        let ids: Vec<usize> = passing.iter().map(|p| p.0).collect();
+        let under: Vec<f64> = routes
             .iter()
             .enumerate()
             .filter(|(n, _)| !ids.contains(n))
             .filter_map(|(_, r)| r.as_ref())
-            .flat_map(|r| r.windows(2).filter_map(|w| top_crossing(w[0], w[1], f)))
-            .chain(columns.iter().copied())
+            .flat_map(|r| r.windows(2))
+            .filter(|w| (w[0].1 - w[1].1).abs() < 0.5 && (w[0].0 - w[1].0).abs() > 1.0)
+            .filter(|w| w[0].0.max(w[1].0) > lane && w[0].0.min(w[1].0) < f.x1)
+            .map(|w| w[0].1)
+            .filter(|&y| y > h.1 + h.3 && y < floor + HEADER_ROUTE_ROOM)
             .collect();
-        let mut x = h.0 + h.2 + HEADER_CLEAR;
+        let corridor = |slot: usize| {
+            let mut d = h.1 + h.3 + HEADER_CLEAR + track_depth(slot, count);
+            for _ in 0..8 {
+                if under.iter().all(|y| (y - d).abs() >= HEADER_TRACK / 2.0) {
+                    break;
+                }
+                d += HEADER_TRACK / 2.0;
+            }
+            d
+        };
+        let near = |n: usize, x: f64, taken: &[(usize, f64)]| {
+            taken
+                .iter()
+                .any(|&(m, t)| m != n && (t - x).abs() < EDGE_GAP)
+        };
+        let mut x = left_of;
+        for (slot, &k) in lefts.iter().enumerate() {
+            let (n, o, i) = passing[k];
+            // Outward, clear of every other route's column there.
+            for _ in 0..(4.0 * HEADER_ROUTE_ROOM) as usize {
+                if !near(n, x, &taken) {
+                    break;
+                }
+                x -= 1.0;
+            }
+            let depth = corridor(slot);
+            if let Some(r) = routes[n].as_mut() {
+                *r = detour(r, (o, i), x, (f.y0, depth, columns[k]), frames);
+            }
+            taken.retain(|&(m, _)| m != n);
+            taken.extend([(n, x), (n, columns[k])]);
+            x -= HEADER_SLOT;
+        }
+        let mut x = right_of;
         // Where each drops from the corridor: its own column, kept apart
         // from the one before (in a sideways flow several leave one gap,
         // at one column).
         let mut drop = f64::NEG_INFINITY;
-        for (slot, (&(n, o, i), &own)) in passing.iter().zip(&columns).enumerate() {
-            drop = own.max(drop + EDGE_GAP);
-            while taken.iter().any(|t| (t - x).abs() < EDGE_GAP) && x < f.x1 - EDGE_GAP {
+        let rights = (0..count).filter(|&k| !leftward[k]);
+        for (slot, k) in rights.enumerate() {
+            let ((n, o, i), own) = (passing[k], columns[k]);
+            while near(n, x, &taken) && x < f.x1 - EDGE_GAP {
                 x += 1.0;
             }
-            let depth = h.1 + h.3 + HEADER_CLEAR + track_depth(slot, passing.len());
+            drop = if straight[k] {
+                x.min(f.x1 - EDGE_GAP)
+            } else {
+                own.max(drop + EDGE_GAP)
+            };
+            let depth = corridor(lefts.len() + slot);
             if let Some(r) = routes[n].as_mut() {
                 *r = detour(
                     r,
@@ -110,6 +215,8 @@ pub(super) fn pass_headers(routes: &mut [Option<Vec<Pt>>], frames: &[(Span, Rect
                     frames,
                 );
             }
+            taken.retain(|&(m, _)| m != n);
+            taken.extend([(n, x), (n, drop)]);
             if let Some(l) = lack.get_mut(c) {
                 *l = f64::max(*l, x + EDGE_GAP - f.x1);
             }
@@ -206,7 +313,15 @@ fn detour(
         head.extend([stub; 2]);
     }
     head.extend([(x, depth), (x, depth), (drop, depth), (drop, depth)]);
-    head.extend_from_slice(&walk[i..]);
+    // Dropping at a column of its own, the rest of the way runs on there.
+    let own = inn.0;
+    head.extend(walk[i..].iter().map(|&p| {
+        if (p.0 - own).abs() < 0.5 {
+            (drop, p.1)
+        } else {
+            p
+        }
+    }));
     if !entering {
         head.reverse();
     }
@@ -238,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn routes_pass_a_header_on_its_right_in_order() {
+    fn routes_pass_a_header_on_its_nearer_side_in_order() {
         // A frame at 0..400 × 0..300 whose header text is 14..150 × 4..40;
         // two routes drop straight in through it at x 40 and 100, one
         // climbs out through it, one enters clear of it at 300.
@@ -262,7 +377,7 @@ mod tests {
             Some(up),
             Some(down(300.0)),
         ];
-        pass_headers(&mut routes, &[(f, h)]);
+        pass_headers(&mut routes, &[(f, h)], &[]);
         for r in routes.iter().flatten() {
             assert!(clear(r, h), "{r:?}");
             let start = if r[0].1 > 0.0 { (70.0, 150.0) } else { r[0] };
@@ -270,10 +385,12 @@ mod tests {
             assert!([40.0, 70.0, 100.0, 300.0].contains(&r[0].0), "ends stay");
         }
         let r = |n: usize| routes[n].as_ref().expect("route");
-        // The leftmost passes nearest the header and shallowest.
+        // 40 and 70 are nearer the frame's left side and go down beside
+        // it, the one further right nearest; 100 passes right of the header.
         let entry = |n: usize| r(n).iter().find(|p| p.1 <= 0.0 && p.1 > -20.0).map(|p| p.0);
-        assert_eq!(entry(1), Some(158.0));
-        assert!(entry(0) > entry(1) && entry(2) > entry(1));
+        assert_eq!(entry(2), Some(-EDGE_GAP));
+        assert_eq!(entry(1), Some(-EDGE_GAP - HEADER_SLOT));
+        assert_eq!(entry(0), Some(158.0));
         assert_eq!(r(3), &down(300.0), "clear of the header");
     }
 }

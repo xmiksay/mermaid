@@ -122,10 +122,29 @@ impl Lay<'_> {
                 continue;
             };
             let mut pts = pts.clone();
+            // An end moves to its slot with the dummies straight below (or
+            // above) it, so the route leaves the slot straight instead of
+            // jogging back to the shape's centre line.
+            // A route straight throughout splits between its two ends.
+            let o = offsets.get(e.rel).copied().unwrap_or([0.0; 2]);
             let n = pts.len();
-            for (end, at) in [(0, 0), (1, n.saturating_sub(1))] {
-                if let (Some(p), Some(o)) = (pts.get_mut(at), offsets.get(e.rel)) {
-                    p.0 += o[end];
+            let column = |p: &Pt, q: Option<&Pt>| q.is_some_and(|q| (p.0 - q.0).abs() < 0.5);
+            let head = pts.iter().take_while(|p| column(p, pts.first())).count();
+            let tail = pts
+                .iter()
+                .rev()
+                .take_while(|p| column(p, pts.last()))
+                .count();
+            let (head, tail) = if head + tail > n {
+                (n / 2, n - n / 2)
+            } else {
+                (head, tail)
+            };
+            for (k, p) in pts.iter_mut().enumerate() {
+                if k < head {
+                    p.0 += o[0];
+                } else if k >= n - tail {
+                    p.0 += o[1];
                 }
             }
             laid.push((k, lanes.ctx(u), pts));
@@ -168,7 +187,8 @@ impl Lay<'_> {
             }
         };
         swap(&mut routes);
-        let lack = headers::pass_headers(&mut routes, &screen);
+        let shapes: Vec<Rect> = leaf.iter().map(|&r| dir.rect(r)).collect();
+        let lack = headers::pass_headers(&mut routes, &screen, &shapes);
         swap(&mut routes);
         let crowded = tracks::retrack(&mut routes, |y| lanes.gap_of(y));
         // Each crowded gap by the rank above it: the deepest rank laid out
@@ -197,7 +217,7 @@ impl Lay<'_> {
             })
             .collect();
         // Anything bowed back across a header passes it too.
-        let again = headers::pass_headers(&mut routes, &screen);
+        let again = headers::pass_headers(&mut routes, &screen, &shapes);
         let lack: Vec<f64> = lack.iter().zip(&again).map(|(a, b)| a.max(*b)).collect();
 
         let mut out = Placement {

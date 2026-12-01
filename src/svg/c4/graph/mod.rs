@@ -27,6 +27,7 @@ use super::Placement;
 
 mod ends;
 mod frames;
+mod header_side;
 mod headers;
 mod lanes;
 mod legs;

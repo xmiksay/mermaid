@@ -57,9 +57,6 @@ pub(super) fn face_offsets<K: Copy + Eq + std::hash::Hash>(
         // A shape's self-loop may land on this face, about its middle: the
         // ends leave that slot to it.
         let hole = looped(key);
-        if list.len() < 2 && !hole {
-            continue;
-        }
         list.sort_by(|a, b| heading(&a.0, &b.0).then(a.1.cmp(&b.1)));
         if hole {
             // Half the ends either side of the loop's stretch.
@@ -76,13 +73,56 @@ pub(super) fn face_offsets<K: Copy + Eq + std::hash::Hash>(
             }
             continue;
         }
-        let gaps = (list.len() - 1) as f64;
+        let gaps = list.len().saturating_sub(1).max(1) as f64;
         let spacing = ((w - 2.0 * END_INSET) / gaps).clamp(0.0, MAX_END_SPREAD);
-        for (k, &(_, i, end)) in list.iter().enumerate() {
-            out[i][end] = (k as f64 - gaps / 2.0) * spacing;
+        let even: Vec<f64> = (0..list.len())
+            .map(|k| (k as f64 - (list.len() - 1) as f64 / 2.0) * spacing)
+            .collect();
+        // Each end where its route goes on from the face (the next point's
+        // column), when the face reaches it: the route then leaves straight
+        // instead of stepping across and back; kept in order, `spacing`
+        // apart.
+        let half = (w / 2.0 - END_INSET).max(0.0);
+        let aims: Vec<f64> = list
+            .iter()
+            .map(|(walk, ..)| match (walk.first(), walk.get(1)) {
+                (Some(a), Some(b)) => (b.0 - a.0).clamp(-half, half),
+                _ => 0.0,
+            })
+            .collect();
+        let at = fit(&aims, spacing, half).unwrap_or(even);
+        for (&(_, i, end), x) in list.iter().zip(at) {
+            out[i][end] = x;
         }
     }
     out
+}
+
+/// `aims` (in order) moved as little as keeps them `gap` apart within
+/// `-half..=half`; `None` when they cannot fit.
+fn fit(aims: &[f64], gap: f64, half: f64) -> Option<Vec<f64>> {
+    let n = aims.len();
+    if n == 0 || (n - 1) as f64 * gap > 2.0 * half + 1e-9 {
+        return None;
+    }
+    let mut at = aims.to_vec();
+    for k in 1..n {
+        at[k] = at[k].max(at[k - 1] + gap);
+    }
+    // Pushed apart one way: centre the crowd on what it aimed at, then
+    // keep it on the face.
+    let shift = aims.iter().zip(&at).map(|(a, b)| a - b).sum::<f64>() / n as f64;
+    for (k, x) in at.iter_mut().enumerate() {
+        *x = (*x + shift).max(-half + k as f64 * gap);
+    }
+    for k in (0..n).rev() {
+        let room = half - (n - 1 - k) as f64 * gap;
+        at[k] = at[k].min(room);
+        if k + 1 < n {
+            at[k] = at[k].min(at[k + 1] - gap);
+        }
+    }
+    Some(at)
 }
 
 /// Left-to-right order of two walks leaving one point: by their x at each
@@ -150,9 +190,10 @@ mod tests {
             .collect();
         let ends = vec![[None, Some((7, 200.0))]; 3];
         let off = face_offsets(&polys, &ends, |_| false);
+        // Each lands where its route comes from, as far as the face reaches.
         assert_eq!(
             off.iter().map(|o| o[1]).collect::<Vec<_>>(),
-            [-28.0, 0.0, 28.0]
+            [-86.0, 0.0, 86.0]
         );
     }
 

@@ -176,7 +176,8 @@ fn on_outline(o: outline::Outline, r: Rect, p: (f64, f64)) -> bool {
 /// frames hold their members; relation ends sit on their endpoints' drawn
 /// outlines; no line runs through any shape, its own endpoints included, or
 /// hugs a shape's border; no line runs inside a frame holding neither of
-/// its ends; no line doubles back on itself; and no line crosses a
+/// its ends; no line doubles back on itself or turns back across within
+/// one gap; and no line crosses a
 /// boundary's header text.
 pub(super) fn check_scene(d: &C4Diagram) {
     let s = scene(d);
@@ -212,6 +213,17 @@ pub(super) fn check_scene(d: &C4Diagram) {
     }
 
     let ends = rel_route::endpoint_shapes(&d.elements, p);
+    let shapes: Vec<Rect> = p
+        .leaves
+        .iter()
+        .map(|(_, r)| *r)
+        .chain(p.boundaries.iter().map(|b| b.rect))
+        .collect();
+    let heads: Vec<(Rect, Rect)> = p
+        .boundaries
+        .iter()
+        .filter_map(|b| Some((b.rect, header_text(d, b)?)))
+        .collect();
     for plan in &s.rels {
         let r = plan.rel;
         let tag = format!("{} -> {}", r.from, r.to);
@@ -259,6 +271,12 @@ pub(super) fn check_scene(d: &C4Diagram) {
                 "{tag} runs {through:.0}px inside the {} frame",
                 b.alias
             );
+        }
+        let looped = r.from == r.to;
+        if let Some(at) =
+            super::lines::backtrack(&plan.line, &shapes, &heads, [from.1, to.1]).filter(|_| !looped)
+        {
+            panic!("{tag} runs back across at {at:?}");
         }
         if let Some(at) = spike(&plan.line) {
             panic!("{tag} doubles back on itself at {at:?}");
