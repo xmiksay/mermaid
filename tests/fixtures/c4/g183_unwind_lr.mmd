@@ -1,0 +1,40 @@
+C4Context
+LAYOUT_LEFT_RIGHT()
+Container_Boundary(b1, "ledger database events") {
+ContainerQueue(e2, "order", "database reads", "payment via worker via writes events order order worker via token worker cache gRPC")
+System_Boundary(b3, "payment sends reads") {
+ContainerQueue(e4, "auth", "database auth user", "sends api auth via service gRPC user user cache HTTPS database worker")
+SystemDb(e5, "payment", "", "payment ledger service auth via token token")
+SystemDb(e6, "worker database", "sends payment worker", "token gRPC auth user api HTTPS writes")
+Enterprise_Boundary(b7, "reads") {
+Container(e8, "cache ledger", "service worker", "gateway writes gateway user reads auth ledger queue")
+}
+}
+}
+Person(e9, "sync", "gRPC gateway sync", "events payment gateway")
+ContainerDb(e10, "cache queue auth", "sync reads worker", "token database writes reads sends worker api database HTTPS writes")
+System_Ext(e11, "worker via HTTPS", "", "api payment service worker queue sync HTTPS")
+System_Ext(e12, "database", "order cache api", "gRPC user token order service database cache gateway api gRPC")
+Person_Ext(e13, "api writes order", "auth database worker", "ledger ledger auth reads cache user events reads sends reads")
+Person(e14, "ledger", "ledger via sync", "reads sends via")
+Rel(e14, e10, "reads via sync ledger", "")
+Rel_R(e12, e11, "sync order worker payment queue queue service payment via", "payment sync")
+Rel_L(e5, e2, "ledger", "gateway gateway")
+Rel_D(e14, e12, "token user sync service sends worker database events", "")
+Rel_Back(e12, e9, "cache worker via order order HTTPS via api", "sync")
+Rel_U(e14, e4, "sends payment order via api", "auth")
+Rel_R(e4, e13, "auth auth HTTPS api writes", "token order")
+Rel_D(e5, e2, "gRPC ledger queue", "writes service order")
+Rel_Back(e12, e13, "service events via worker ledger queue events", "gRPC gateway order")
+Rel(e11, e2, "events api worker order ledger database service token", "")
+Rel_Back(e4, e9, "database user ledger payment queue queue user", "gRPC HTTPS")
+Rel_Back(e2, e8, "events HTTPS", "")
+BiRel(e8, e9, "order user HTTPS user HTTPS order payment", "queue")
+Rel_Back(e6, e9, "sync reads ledger", "queue token")
+Rel_L(e9, e10, "via gateway gRPC via HTTPS cache ledger worker payment token", "database via")
+BiRel(e4, e12, "via payment token user auth payment", "payment events")
+Rel(e9, e5, "cache payment sends writes", "order")
+Rel_R(e13, e5, "payment database database order", "events")
+Rel_D(e2, e14, "user cache cache api queue payment", "")
+Rel_Back(e8, e13, "ledger", "")
+Rel_U(e4, e5, "token HTTPS ledger writes service gateway service gateway", "auth")

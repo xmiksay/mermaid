@@ -3,17 +3,22 @@
 //! clear of, say) is pulled back between them when nothing is in the way,
 //! so the route never runs out and back again (#400).
 
+mod fits;
+mod guard;
+
 use super::super::outline::{Rect, Span};
 use super::ends::{END_INSET, MAX_END_SPREAD};
-use super::frames::crossings;
 use super::Pt;
+use fits::{bounds, crossed, fits, Box, Near};
+
+pub(super) use guard::hugging;
 
 /// How far a moved point keeps from a shape and from another route's point
 /// on the same layer.
-const CLEAR: f64 = 12.0;
+pub(super) const CLEAR: f64 = 12.0;
 /// How much running across (out and back) one crossing of another route is
 /// worth saving.
-const CROSSING: f64 = 150.0;
+pub(super) const CROSSING: f64 = 150.0;
 /// Columns tried between the two neighbours: `TRIES` this far apart, then
 /// `TRIES` more over the rest of the way.
 const STEP: f64 = 4.0;
@@ -21,8 +26,8 @@ const STEP: f64 = 4.0;
 /// than `lines::backtrack` lets a route turn back.
 const OVERSHOOT: f64 = 20.0;
 /// Candidate columns weighed per route, at most, over one `unwind`.
-const BUDGET: usize = 8;
-const TRIES: usize = 16;
+const BUDGET: usize = 6;
+const TRIES: usize = 8;
 
 /// Pull every chain of interior points in one column of every route
 /// (`polys`, layout space, layers down the page) that lies outside the
@@ -33,20 +38,22 @@ const TRIES: usize = 16;
 /// crosses no more frame sides (`frames`), keeps `CLEAR` of every other
 /// route on its way (`MAX_END_SPREAD` before the ends have their spots, which
 /// may move it that far), and saves more running across than the other
-/// routes it newly crosses are worth (`CROSSING` each).
+/// routes it newly crosses are worth (`CROSSING` each). Leaves the routes
+/// `frozen` alone; returns which it moved.
 pub(super) fn unwind(
     polys: &mut [Option<Vec<Pt>>],
     own: &[[Option<usize>; 2]],
     leaves: &[Rect],
     frames: &[Span],
-    faces: bool,
-) {
+    (faces, frozen): (bool, &[bool]),
+) -> Vec<bool> {
+    let mut out = vec![false; polys.len()];
     // Bounded work on the biggest diagrams: so many candidates per route.
     let mut budget = BUDGET * polys.len();
     for _ in 0..3 {
         let mut moved = false;
         let mut boxes: Vec<Option<Box>> = polys.iter().map(|p| p.as_deref().map(bounds)).collect();
-        for i in 0..polys.len() {
+        for i in (0..polys.len()).filter(|&i| !frozen.get(i).copied().unwrap_or(false)) {
             let mut k = 1;
             while let Some(line) = polys[i].as_ref().filter(|l| k + 1 < l.len()) {
                 // The chain of points from `k` on in one column.
@@ -72,7 +79,7 @@ pub(super) fn unwind(
                     continue;
                 }
                 if budget == 0 {
-                    return;
+                    return out;
                 }
                 // Between the two points first, the nearer column first and
                 // on across; then out along a face, nearest them first (an
@@ -174,6 +181,7 @@ pub(super) fn unwind(
                     }
                     boxes[i] = Some(bounds(line));
                     moved = true;
+                    out[i] = true;
                 }
             }
         }
@@ -181,175 +189,29 @@ pub(super) fn unwind(
             break;
         }
     }
+    out
 }
 
 /// A chain of points (`chain`, one column) between `a` and `b`, and the
 /// column `to` it would move to.
-struct Way<'a> {
-    a: Pt,
-    b: Pt,
-    chain: &'a [Pt],
-    to: f64,
+pub(super) struct Way<'a> {
+    pub a: Pt,
+    pub b: Pt,
+    pub chain: &'a [Pt],
+    pub to: f64,
     /// How far it keeps from other routes.
-    apart: f64,
+    pub apart: f64,
 }
 
 impl Way<'_> {
     /// The path through the chain, as it is or moved.
-    fn path(&self, moved: bool) -> Vec<Pt> {
+    pub(super) fn path(&self, moved: bool) -> Vec<Pt> {
         let at = |p: &Pt| if moved { (self.to, p.1) } else { *p };
         let mut out = vec![self.a];
         out.extend(self.chain.iter().map(at));
         out.push(self.b);
         out
     }
-}
-
-/// What one chain's candidates are weighed against: the routes near it
-/// (`by`, with every route's `boxes`), the shapes level with it (`lv`), and
-/// how often its way as it is crosses those routes.
-struct Near<'a> {
-    by: &'a [usize],
-    boxes: &'a [Option<Box>],
-    lv: &'a [usize],
-    before: usize,
-}
-
-/// How often path `p` crosses route `o`.
-fn crossed(p: &[Pt], o: &[Pt]) -> usize {
-    o.windows(2)
-        .map(|w| {
-            p.windows(2)
-                .filter(|s| cross(s[0], s[1], w[0], w[1]))
-                .count()
-        })
-        .sum()
-}
-
-fn fits(
-    polys: &[Option<Vec<Pt>>],
-    near: &Near,
-    way: &Way,
-    (leaves, frames): (&[Rect], &[Span]),
-) -> bool {
-    let (old, new) = (way.path(false), way.path(true));
-    let moved = &new[1..new.len() - 1];
-    // Consecutive points sit on adjacent layers and `lanes` bends between
-    // them only in the gap: a shape is hit on the moved run itself.
-    let blocked = near.lv.iter().filter_map(|&v| leaves.get(v)).any(|r| {
-        moved.iter().any(|&p| inside(p, *r, CLEAR))
-            || moved.windows(2).any(|w| crosses_rect(w[0], w[1], *r))
-    });
-    if blocked {
-        return false;
-    }
-    // Into no frame it was not in, and never onto a frame's side (`CLEAR`
-    // off it); out of one it was in only as far as the side count allows.
-    let fine = way.chain.iter().zip(moved).all(|(&q, &to)| {
-        frames.iter().all(|f| {
-            let r = f.to_rect();
-            let near = inside(to, r, CLEAR);
-            if inside(q, r, 0.0) {
-                inside(to, r, -CLEAR) || !near
-            } else {
-                !near
-            }
-        })
-    });
-    if !fine {
-        return false;
-    }
-    let sides = |path: &[Pt]| -> usize {
-        path.windows(2)
-            .map(|w| {
-                frames
-                    .iter()
-                    .map(|f| crossings(*f, w[0], w[1]).len())
-                    .sum::<usize>()
-            })
-            .sum()
-    };
-    if sides(&new) > sides(&old) {
-        return false;
-    }
-    // Only the near routes whose box meets the way moved.
-    let span = bounds(&new);
-    let apart = way.apart;
-    let others = near
-        .by
-        .iter()
-        .filter(|&&j| {
-            near.boxes.get(j).copied().flatten().is_some_and(|b| {
-                b.0 < span.2 + apart && b.2 > span.0 - apart && b.1 < span.3 && b.3 > span.1
-            })
-        })
-        .filter_map(|&j| polys.get(j)?.as_ref());
-    let mut after = 0;
-    for o in others {
-        let beside = new.windows(2).any(|s| {
-            o.windows(2)
-                .any(|w| alongside((s[0], s[1]), (w[0], w[1]), apart))
-        });
-        if beside {
-            return false;
-        }
-        after += crossed(&new, o);
-    }
-    let before = near.before;
-    // A crossing is worth `CROSSING` of running across and back.
-    let across = |path: &[Pt]| {
-        path.windows(2)
-            .map(|w| (w[1].0 - w[0].0).abs())
-            .sum::<f64>()
-    };
-    after as f64 * CROSSING + across(&new) <= before as f64 * CROSSING + across(&old)
-}
-
-/// Whether two mostly upright segments run side by side within `apart`
-/// for more than `CLEAR` down the page.
-fn alongside(s: (Pt, Pt), w: (Pt, Pt), apart: f64) -> bool {
-    let upright = |(a, b): (Pt, Pt)| (b.0 - a.0).abs() * 4.0 <= (b.1 - a.1).abs();
-    let x = |(a, b): (Pt, Pt)| (a.0 + b.0) / 2.0;
-    let lo = |(a, b): (Pt, Pt)| a.1.min(b.1);
-    let hi = |(a, b): (Pt, Pt)| a.1.max(b.1);
-    let overlap = hi(s).min(hi(w)) - lo(s).max(lo(w));
-    upright(s) && upright(w) && (x(s) - x(w)).abs() < apart && overlap > CLEAR
-}
-
-/// A route's extent: `(x0, y0, x1, y1)`.
-type Box = (f64, f64, f64, f64);
-
-fn bounds(p: &[Pt]) -> Box {
-    p.iter().fold(
-        (
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ),
-        |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)),
-    )
-}
-
-fn inside(p: Pt, r: Rect, m: f64) -> bool {
-    p.0 > r.0 - m && p.0 < r.0 + r.2 + m && p.1 > r.1 - m && p.1 < r.1 + r.3 + m
-}
-
-/// Whether segment `a`–`b` passes through the inside of `r`.
-fn crosses_rect(a: Pt, b: Pt, r: Rect) -> bool {
-    const STEPS: usize = 16;
-    (1..STEPS).any(|s| {
-        let t = s as f64 / STEPS as f64;
-        inside((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t), r, 0.0)
-    })
-}
-
-/// Whether segments `a`–`b` and `c`–`d` cross properly (not at an end).
-fn cross(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
-    let side = |p: Pt, q: Pt, r: Pt| (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
-    let (d1, d2) = (side(c, d, a), side(c, d, b));
-    let (d3, d4) = (side(a, b, c), side(a, b, d));
-    d1 * d2 < 0.0 && d3 * d4 < 0.0
 }
 
 #[cfg(test)]
@@ -362,7 +224,7 @@ mod tests {
         // a shape at 400..530 on that layer: pulled back to 600.
         let mut polys = vec![Some(vec![(600.0, 0.0), (390.0, 150.0), (680.0, 300.0)])];
         let shape = (400.0, 120.0, 130.0, 60.0);
-        unwind(&mut polys, &[[None; 2]], &[shape], &[], true);
+        unwind(&mut polys, &[[None; 2]], &[shape], &[], (true, &[]));
         assert_eq!(polys[0].as_ref().map(|p| p[1]), Some((600.0, 150.0)));
     }
 
@@ -370,7 +232,7 @@ mod tests {
     fn a_dummy_stays_when_its_way_back_is_blocked() {
         let mut polys = vec![Some(vec![(600.0, 0.0), (390.0, 150.0), (680.0, 300.0)])];
         let shape = (560.0, 120.0, 160.0, 60.0);
-        unwind(&mut polys, &[[None; 2]], &[shape], &[], true);
+        unwind(&mut polys, &[[None; 2]], &[shape], &[], (true, &[]));
         assert_eq!(polys[0].as_ref().map(|p| p[1]), Some((390.0, 150.0)));
     }
 
@@ -381,11 +243,11 @@ mod tests {
             Some(vec![(600.0, 0.0), (560.0, 150.0), (680.0, 300.0)]),
             Some(vec![(590.0, 100.0), (700.0, 100.0)]),
         ];
-        unwind(&mut polys, &[[None; 2]; 2], &[], &[], true);
+        unwind(&mut polys, &[[None; 2]; 2], &[], &[], (true, &[]));
         assert_eq!(polys[0].as_ref().map(|p| p[1]), Some((560.0, 150.0)));
         // Without it in the way, it comes back.
         polys.truncate(1);
-        unwind(&mut polys, &[[None; 2]], &[], &[], true);
+        unwind(&mut polys, &[[None; 2]], &[], &[], (true, &[]));
         assert_eq!(polys[0].as_ref().map(|p| p[1]), Some((600.0, 150.0)));
     }
 
@@ -400,7 +262,7 @@ mod tests {
             (200.0, 400.0),
         ];
         let mut polys = vec![Some(chain)];
-        unwind(&mut polys, &[[None; 2]], &[], &[], false);
+        unwind(&mut polys, &[[None; 2]], &[], &[], (false, &[]));
         let xs: Vec<f64> = polys[0].iter().flatten().map(|p| p.0).collect();
         assert_eq!(xs, [100.0, 200.0, 200.0, 200.0, 200.0]);
     }
@@ -411,7 +273,7 @@ mod tests {
         // stays, the end will take a slot under it.
         let mut polys = vec![Some(vec![(150.0, 0.0), (260.0, 100.0), (240.0, 200.0)])];
         let shape = (0.0, -30.0, 300.0, 60.0);
-        unwind(&mut polys, &[[Some(0), None]], &[shape], &[], true);
+        unwind(&mut polys, &[[Some(0), None]], &[shape], &[], (true, &[]));
         assert_eq!(polys[0].as_ref().map(|p| p[1]), Some((260.0, 100.0)));
     }
 }

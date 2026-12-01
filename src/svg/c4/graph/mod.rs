@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use crate::parse::{C4Diagram, C4LayoutDirection, C4Relation};
-use crate::sugiyama::{layout_with, Cluster, LayoutConfig, LayoutError};
+use crate::sugiyama::{layout_with, Cluster, Graph, Layout, LayoutConfig, LayoutError};
 
 use super::outline::{Rect, Span};
 use super::rel_loop::{enclosure_room, loop_room};
@@ -40,7 +40,8 @@ mod tracks;
 mod unwind;
 
 use ends::{END_INSET, LOOP_ROOM, MIN_END_GAP};
-use model::Model;
+use model::{Edge, Model};
+use place::{Lay, Moved};
 
 type Pt = (f64, f64);
 
@@ -143,11 +144,13 @@ pub(super) fn graph_placement(d: &C4Diagram, font_size: f64) -> Result<Placement
         font_size,
         drawn: &drawn,
         sizes: &sizes,
+        frozen: &[],
     };
     let (g, edges) = m.graph(rels, sizes.clone(), clusters.clone());
-    let (out, lack, crowd) = lay.place(&g, &edges, &layout_with(&g, &cfg)?);
+    let layout = layout_with(&g, &cfg)?;
+    let (out, lack, crowd, moved) = lay.place(&g, &edges, &layout);
     if lack.iter().all(|&l| l <= 0.0) && crowd.is_empty() {
-        return Ok(out);
+        return Ok(settled(&lay, &g, &edges, &layout, out, &moved));
     }
     // Some header has more routes passing it than room beside it, or some
     // gap more tracks than depth: widen those frames, deepen those gaps and
@@ -162,7 +165,31 @@ pub(super) fn graph_placement(d: &C4Diagram, font_size: f64) -> Result<Placement
         .into_iter()
         .map(|(r, lack)| (r, lack.min(MAX_GAP_ROOM)))
         .collect();
-    Ok(lay.place(&g, &edges, &layout_with(&g, &cfg)?).0)
+    let layout = layout_with(&g, &cfg)?;
+    let (out, _, _, moved) = lay.place(&g, &edges, &layout);
+    Ok(settled(&lay, &g, &edges, &layout, out, &moved))
+}
+
+/// `out`, or — when some route `unwind` moved (`moved`) ended up in or
+/// along a shape — the same layout placed again with those left unmoved.
+fn settled(
+    lay: &Lay,
+    g: &Graph,
+    edges: &[Edge],
+    layout: &Layout,
+    out: Placement,
+    moved: &Moved,
+) -> Placement {
+    let bad = moved.hugging(&out);
+    if !bad.contains(&true) {
+        return out;
+    }
+    Lay {
+        frozen: &bad,
+        ..*lay
+    }
+    .place(g, edges, layout)
+    .0
 }
 
 /// Length a shape's in/out face (its top-down width) needs so that, even

@@ -89,3 +89,21 @@ fn a_relation_to_a_boundary_leaves_its_band_before_bending() {
         }
     }
 }
+
+#[test]
+fn routes_brought_back_between_their_ends_keep_off_shapes() {
+    // Review fz2 g26 and g183 (#400): a run `unwind` moved, drawn in
+    // full, ran through one shape and flat along another's edge.
+    for src in [
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/c4/g26_unwind.mmd"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/c4/g183_unwind_lr.mmd"
+        )),
+    ] {
+        super::invariants::check_scene(&c4(src));
+    }
+}

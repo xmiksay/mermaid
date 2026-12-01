@@ -4,17 +4,19 @@
 use super::super::super::label_layout::segment_rect_overlap;
 use super::super::outline::{Rect, Span};
 use super::ends::END_INSET;
-use super::frames::crossings;
+use super::frames::{crossings, EDGE_GAP};
 use super::lanes::EXIT_STUB;
 use super::Pt;
 
-/// Whether way `new` on to the frame's top above `top` at `x` hits no shape
-/// and crosses no more frame sides than `old`.
+/// Whether way `new` on to the frame's top above `top` at `x` keeps
+/// `EDGE_GAP` off every shape but the route's own end (the one holding
+/// `end`) and crosses no more frame sides than `old`. Its bend is later
+/// squared off (`tracks`) into a run down column `x` from where it starts:
+/// that run must keep clear too.
 fn clean(
     new: &[Pt],
     old: &[Pt],
-    x: f64,
-    top: f64,
+    (x, top, end): (f64, f64, Pt),
     (frames, shapes): (&[(Span, Rect)], &[Rect]),
 ) -> bool {
     let stub = (x, top - EXIT_STUB);
@@ -34,11 +36,27 @@ fn clean(
             })
             .sum()
     };
-    new.windows(2).all(|w| {
-        shapes
-            .iter()
-            .all(|&s| segment_rect_overlap(w[0], w[1], s) == 0.0)
-    }) && sides(&new) <= sides(&old)
+    let holds = |s: &Rect| end.0 >= s.0 && end.0 <= s.0 + s.2 && end.1 >= s.1 && end.1 <= s.1 + s.3;
+    let wide: Vec<Rect> = shapes
+        .iter()
+        .filter(|s| !holds(s))
+        .map(|s| {
+            (
+                s.0 - EDGE_GAP,
+                s.1 - EDGE_GAP,
+                s.2 + 2.0 * EDGE_GAP,
+                s.3 + 2.0 * EDGE_GAP,
+            )
+        })
+        .collect();
+    let down = new.first().map(|p| [(x, p.1), stub]);
+    new.windows(2)
+        .chain(down.as_ref().map(|d| d.as_slice()))
+        .all(|w| {
+            wide.iter()
+                .all(|&s| segment_rect_overlap(w[0], w[1], s) == 0.0)
+        })
+        && sides(&new) <= sides(&old)
 }
 
 /// `head` kept up to `last`; the bend from there then waits until past
@@ -84,6 +102,8 @@ pub(super) fn detour(
         return r.to_vec();
     };
     let mut head: Vec<Pt> = walk[..=o].to_vec();
+    // The route's own end out here, on its shape.
+    let end = walk.first().copied().unwrap_or(out);
     if (out.0 - inn.0).abs() < 0.5 {
         // Straight down into the frame: bend across after the last band
         // that run passes (doubled), or the one its own end leaves by, so
@@ -115,7 +135,7 @@ pub(super) fn detour(
                 .then(|| cut(&head, from - 1, x, top, frames))
                 .filter(|t| {
                     let tail = |h: &[Pt]| h.get(from - 1..).unwrap_or(&[]).to_vec();
-                    clean(&tail(t), &tail(&plain), x, top, (frames, shapes))
+                    clean(&tail(t), &tail(&plain), (x, top, end), (frames, shapes))
                 });
         head = turned.unwrap_or(plain);
         // Its last run, out past both the column it came from and the
@@ -139,7 +159,12 @@ pub(super) fn detour(
             for p in &mut onto[j..] {
                 p.0 = to;
             }
-            if clean(&onto[j - 1..], &head[j - 1..], x, top, (frames, shapes)) {
+            if clean(
+                &onto[j - 1..],
+                &head[j - 1..],
+                (x, top, end),
+                (frames, shapes),
+            ) {
                 head = onto;
             }
         }
@@ -189,4 +214,54 @@ pub(super) fn detour(
         head.reverse();
     }
     head
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A route down column 300, bending in to 200 for three layers, then
+    /// into a frame whose top is at 400 under a header it must pass at 320.
+    fn bent_in() -> Vec<Pt> {
+        vec![
+            (300.0, 0.0),
+            (300.0, 50.0),
+            (300.0, 50.0),
+            (300.0, 100.0),
+            (300.0, 100.0),
+            (200.0, 150.0),
+            (200.0, 150.0),
+            (200.0, 250.0),
+            (200.0, 250.0),
+            (200.0, 300.0),
+            (200.0, 300.0),
+            (200.0, 388.0),
+            (200.0, 460.0),
+        ]
+    }
+
+    #[test]
+    fn a_run_bent_in_from_the_passing_side_is_cut_back_to_its_bend() {
+        let r = bent_in();
+        let out = detour(&r, (11, 12), 320.0, (400.0, 440.0, 200.0), (&[], &[]));
+        // Never out to 200 and back: from 300 straight on to 320.
+        assert!(out.iter().all(|p| p.1 >= 400.0 || p.0 >= 300.0), "{out:?}");
+        assert!(out.contains(&(320.0, 400.0 - EXIT_STUB)), "{out:?}");
+        assert_eq!(out.first(), Some(&(300.0, 0.0)));
+        assert_eq!(out.last(), Some(&(200.0, 460.0)));
+    }
+
+    #[test]
+    fn a_shape_in_the_way_keeps_the_run() {
+        // A shape across the shortcut, beside the run at 200.
+        let shape = (240.0, 160.0, 100.0, 60.0);
+        let out = detour(
+            &bent_in(),
+            (11, 12),
+            320.0,
+            (400.0, 440.0, 200.0),
+            (&[], &[shape]),
+        );
+        assert!(out.iter().any(|p| p.0 == 200.0 && p.1 < 388.0), "{out:?}");
+    }
 }
