@@ -13,7 +13,7 @@ use super::ends::{ease_ends, face_offsets, snap_slivers};
 use super::lanes::Lanes;
 use super::legs::bow_apart;
 use super::model::{Edge, Item, Model};
-use super::unwind::unwind;
+use super::unwind::{hugging, unwind};
 use super::{frames, headers, tracks, Dir, Pt, HEADER_TEXT_X};
 
 /// What every layout pass shares.
@@ -26,6 +26,8 @@ pub(super) struct Lay<'a> {
     /// Each shape's drawn size, and its size in the layout (with loop room).
     pub drawn: &'a [Pt],
     pub sizes: &'a [Pt],
+    /// Relations `unwind` leaves alone.
+    pub frozen: &'a [bool],
 }
 
 impl Lay<'_> {
@@ -38,7 +40,7 @@ impl Lay<'_> {
         g: &Graph,
         edges: &[Edge],
         layout: &Layout,
-    ) -> (Placement, Vec<f64>, HashMap<usize, f64>) {
+    ) -> (Placement, Vec<f64>, HashMap<usize, f64>, Moved) {
         let Lay {
             m,
             rels,
@@ -46,6 +48,7 @@ impl Lay<'_> {
             font_size,
             drawn,
             sizes,
+            frozen,
         } = *self;
         let at = |v: usize| {
             layout
@@ -116,7 +119,7 @@ impl Lay<'_> {
         };
         let own: Vec<[Option<usize>; 2]> =
             ends.iter().map(|e| e.map(|x| x.map(|(v, _)| v))).collect();
-        unwind(&mut polys, &own, &leaf, &frame, true);
+        let mut moved = unwind(&mut polys, &own, &leaf, &frame, (true, frozen));
         let offsets = face_offsets(&polys, &ends, looped);
         // Each laid-out relation: (its edge, its context, its polyline with
         // its ends moved to their spots on the faces).
@@ -161,7 +164,10 @@ impl Lay<'_> {
                 *slot = Some(pts.clone());
             }
         }
-        unwind(&mut spotted, &own, &leaf, &frame, false);
+        let spot_moved = unwind(&mut spotted, &own, &leaf, &frame, (false, frozen));
+        for (m, a) in moved.iter_mut().zip(spot_moved) {
+            *m |= a;
+        }
         for (k, _, pts) in &mut laid {
             if let Some(Some(p)) = edges.get(*k).and_then(|e| spotted.get(e.rel)) {
                 pts.clone_from(p);
@@ -247,7 +253,14 @@ impl Lay<'_> {
         // Anything bowed back across a header passes it too.
         let again = headers::pass_headers(&mut routes, &screen, &shapes);
         let lack: Vec<f64> = lack.iter().zip(&again).map(|(a, b)| a.max(*b)).collect();
-
+        // What the caller needs to check the moved routes as finally drawn.
+        let at = |e: Option<(usize, f64)>| e.and_then(|(v, _)| leaf.get(v)).map(|&r| dir.rect(r));
+        let check = Moved {
+            own: ends.iter().map(|e| [at(e[0]), at(e[1])]).collect(),
+            rims: frame.iter().map(|f| dir.rect(f.to_rect())).collect(),
+            moved,
+            lr: dir.lr,
+        };
         let mut out = Placement {
             curved: true,
             narrow_labels: dir.lr,
@@ -263,6 +276,29 @@ impl Lay<'_> {
                 Item::Frame(c) => out.boundaries.extend(boxes[c].take()),
             }
         }
-        (out, lack, crowd)
+        (out, lack, crowd, check)
+    }
+}
+
+/// The routes `unwind` moved in one placement, with their own end shapes
+/// and every frame (screen space), for `Moved::hugging`.
+pub(super) struct Moved {
+    own: Vec<[Option<Rect>; 2]>,
+    rims: Vec<Rect>,
+    moved: Vec<bool>,
+    lr: bool,
+}
+
+impl Moved {
+    /// Which moved routes of `out` ended up in or along a shape, in a
+    /// foreign frame or on another route (`unwind::hugging`).
+    pub fn hugging(&self, out: &Placement) -> Vec<bool> {
+        let shapes: Vec<Rect> = out.leaves.iter().map(|(_, r)| *r).collect();
+        hugging(
+            &out.routes,
+            (&shapes, &self.rims),
+            &self.own,
+            (&self.moved, self.lr),
+        )
     }
 }

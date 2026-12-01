@@ -65,7 +65,8 @@ src/
 │   │                bends on tracks), frames.rs (boundary clusters, frame ends),
 │   │                headers.rs (routes past header text), header_side.rs (which way
 │   │                past a header), detour.rs (a route re-run past one), ends.rs
-│   │                (face slots), unwind.rs (overshooting dummy chains pulled back),
+│   │                (face slots), unwind/ (overshooting dummy chains pulled back;
+│   │                fits.rs weighs a column, guard.rs checks the result as drawn),
 │   │                legs.rs (merged slanted legs bowed apart)
 │   └── {pie,er,gantt,journey,sankey,quadrant,xychart,radar,packet,
 │        mindmap,gitgraph,requirement,architecture,kanban,treemap}.rs
