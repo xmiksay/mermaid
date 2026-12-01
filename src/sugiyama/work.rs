@@ -59,6 +59,41 @@ pub(crate) struct Work {
     pub cut: Vec<[Option<usize>; 2]>,
     /// Per node, its clusters innermost first; set once ordering starts.
     pub chains: Vec<Vec<usize>>,
+    /// Per real node, the caller's rank (`Graph::rank`), compacted to
+    /// `0..`, and per rank the extra room below it (`Graph::gap_room`);
+    /// `None` unless every node has one.
+    pub given: Option<(Vec<usize>, Vec<f64>)>,
+    /// Extra room in the gap below each layer, once given ranks are taken.
+    pub gap_room: Vec<f64>,
+    /// See `LayoutConfig::frame_sides`.
+    pub frame_sides: bool,
+}
+
+/// `g.rank` in node order, its distinct values renumbered `0..` in order,
+/// and `g.gap_room` per renumbered rank; `None` unless every node has a
+/// rank.
+fn given_ranks(g: &Graph) -> Option<(Vec<usize>, Vec<f64>)> {
+    let ranks: Vec<usize> = g
+        .nodes
+        .iter()
+        .map(|v| g.rank.get(v).copied())
+        .collect::<Option<_>>()?;
+    let mut used = ranks.clone();
+    used.sort_unstable();
+    used.dedup();
+    // A gap below a rank no node took belongs to the rank above it.
+    let mut room = vec![0.0; used.len()];
+    for (&r, &extra) in &g.gap_room {
+        let k = used.partition_point(|&u| u <= r);
+        if let Some(slot) = k.checked_sub(1).and_then(|k| room.get_mut(k)) {
+            *slot += extra.max(0.0);
+        }
+    }
+    let at = ranks
+        .iter()
+        .map(|r| used.partition_point(|u| u < r))
+        .collect();
+    Some((at, room))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +233,9 @@ impl Work {
                 })
                 .collect(),
             chains: Vec::new(),
+            given: given_ranks(g),
+            gap_room: Vec::new(),
+            frame_sides: false,
         })
     }
 

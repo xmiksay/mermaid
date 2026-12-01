@@ -128,6 +128,7 @@ pub(crate) fn render(d: &FlowchartDiagram, theme: &Theme) -> String {
         edge_label: set.labels.clone(),
         clusters,
         cluster_ends: subs.cluster_ends(&set.index),
+        ..Graph::default()
     };
     let ctx = pass::Ctx {
         d,

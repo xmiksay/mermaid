@@ -107,9 +107,15 @@ pub(crate) fn layout(g: &Graph, cfg: &LayoutConfig) -> Result<Layout, LayoutErro
     // The parent graph: each block one node where its first node was.
     let mut parent = Graph::default();
     let mut seen = HashSet::new();
+    parent.gap_room.clone_from(&g.gap_room);
     for &id in &g.nodes {
         match block_of(id) {
             Some(k) => {
+                // A block takes the first rank its nodes were given.
+                if let Some(&r) = g.rank.get(&id) {
+                    let at = parent.rank.entry(placed[k].id).or_insert(r);
+                    *at = (*at).min(r);
+                }
                 if seen.insert(k) {
                     parent.nodes.push(placed[k].id);
                     let (s, m) = (placed[k].size, placed[k].margin);
@@ -118,6 +124,9 @@ pub(crate) fn layout(g: &Graph, cfg: &LayoutConfig) -> Result<Layout, LayoutErro
             }
             None => {
                 parent.nodes.push(id);
+                if let Some(&r) = g.rank.get(&id) {
+                    parent.rank.insert(id, r);
+                }
                 if let Some(&s) = g.node_size.get(&id) {
                     parent.node_size.insert(id, s);
                 }
@@ -237,10 +246,14 @@ impl Placed {
         let mut sub = Graph::default();
         for &v in g.nodes.iter().filter(|&&v| t.inside(v, b)) {
             sub.nodes.push(v);
+            if let Some(&r) = g.rank.get(&v) {
+                sub.rank.insert(v, r);
+            }
             if let Some(&s) = g.node_size.get(&v) {
                 sub.node_size.insert(v, sw(s));
             }
         }
+        sub.gap_room.clone_from(&g.gap_room);
         let mut edges = Vec::new();
         for (i, &(u, v)) in g.edges.iter().enumerate() {
             if t.inside(u, b) && t.inside(v, b) {

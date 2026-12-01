@@ -340,3 +340,24 @@ fn sibling_frames_whose_members_average_alike_never_interleave() {
     assert!(apart(b[1], b[2]), "{:?} {:?}", b[1], b[2]);
     assert!(apart(b[0], b[6]), "{:?} {:?}", b[0], b[6]);
 }
+
+#[test]
+fn given_ranks_replace_the_ranking_and_gaps_take_extra_room() {
+    // 0 -> 2 and 1 -> 2: longest path puts 0 and 1 on one layer; given
+    // ranks keep 1 a layer below 0 (renumbered from 0, 5, 9).
+    let mut g = make_graph(&[0, 1, 2], &[(0, 2), (1, 2)], (40.0, 20.0));
+    g.rank = [(0, 0), (1, 5), (2, 9)].into_iter().collect();
+    let cfg = LayoutConfig::default();
+    let l = layout_with(&g, &cfg).expect("layout");
+    let y = |v: NodeId| l.node_pos[&v].1;
+    assert!(y(0) < y(1) && y(1) < y(2));
+    let plain = y(1) - y(0);
+    g.gap_room = [(0, 100.0)].into_iter().collect();
+    let l = layout_with(&g, &cfg).expect("layout");
+    let y = |v: NodeId| l.node_pos[&v].1;
+    assert!((y(1) - y(0) - plain - 100.0).abs() < 1e-6);
+    // An edge running up the given ranks: the layout ranks as usual.
+    g.rank.insert(2, 0);
+    let l = layout_with(&g, &cfg).expect("layout");
+    assert!(l.node_pos[&0].1 < l.node_pos[&2].1);
+}

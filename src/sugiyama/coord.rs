@@ -54,7 +54,7 @@ fn place_y(w: &mut Work, layer_gap: f64, above: &[f64], below: &[f64]) {
         } else {
             gap
         };
-        y_cursor += band_h + gap;
+        y_cursor += band_h + gap + w.gap_room.get(l).copied().unwrap_or(0.0);
     }
 }
 
