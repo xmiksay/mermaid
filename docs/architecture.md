@@ -72,7 +72,8 @@ src/
 │   │                blocks/place.rs puts them back, stitches edges into transposed ones
 │   ├── nest.rs      compound clusters: rank ranges, dummy membership, border dummies,
 │   │                frame room between ranks, frame boxes (#397)
-│   ├── nest_order.rs  tree-sorted layers: members contiguous, one sibling order (#397)
+│   ├── nest_order.rs  tree-sorted layers: members contiguous, one sibling order (#397;
+│   │                ties by cluster index, #400)
 │   ├── fence.rs     coordinates that keep every frame clear of non-members (#397);
 │   │                fence/pack.rs closes wide gaps in a frame, packs layers as a fallback
 │   ├── balance.rs   compound ranking: shorten edges + frame spans (#397)
@@ -489,7 +490,9 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     layer is sorted as a tree (`nest_order.rs`): a cluster's nodes stay
     contiguous between its borders, keyed by their mean barycenter, and
     after each sweep sibling clusters take one order on every layer (by
-    their members' mean relative position), so frames never interleave;
+    their members' mean relative position, ties by cluster index — two
+    siblings averaging alike once took opposite orders on two layers and
+    overlapped, #400), so frames never interleave;
     `transpose` only swaps within one cluster. Rank gaps grow to hold the
     padding of frames ending above and starting below them (nested ones
     stacked) plus half a gap, and a frame shorter than its least height
