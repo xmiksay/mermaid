@@ -143,8 +143,11 @@ fn generated(seed: u64) -> String {
 #[test]
 fn generated_corpus_holds_every_invariant() {
     let mut failures = Vec::new();
-    // The first 120 seeds, plus seeds the review's wider runs caught.
-    let regressions = [123, 144, 364, 435, 515, 592];
+    // The first 120 seeds, plus seeds the review's wider runs caught (and
+    // the #400 rework's: every seed to 599 passes `sweep_corpus_seeds`).
+    let regressions = [
+        123, 144, 153, 294, 364, 394, 411, 426, 435, 438, 450, 457, 481, 504, 515, 560, 562, 592,
+    ];
     for seed in (0..120).chain(regressions) {
         let src = generated(seed);
         let d = c4(&src);
@@ -173,4 +176,55 @@ fn print_corpus_diagram() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     println!("{}", generated(seed));
+}
+
+/// The message a failed check panicked with.
+fn failure(d: &crate::parse::C4Diagram) -> Option<String> {
+    let e = catch_unwind(AssertUnwindSafe(|| check_scene(d))).err()?;
+    Some(
+        e.downcast_ref::<String>()
+            .cloned()
+            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default(),
+    )
+}
+
+#[test]
+#[ignore = "sweeps seeds MERMAID_SEEDS=<a>..<b> (default 100..600)"]
+fn sweep_corpus_seeds() {
+    let range = std::env::var("MERMAID_SEEDS").unwrap_or_else(|_| "100..600".into());
+    let (a, b) = range.split_once("..").expect("<a>..<b>");
+    let (a, b): (u64, u64) = (a.parse().expect("start"), b.parse().expect("end"));
+    let mut failed = 0;
+    for seed in a..b {
+        if let Some(msg) = failure(&c4(&generated(seed))) {
+            failed += 1;
+            println!("seed {seed}: {msg}");
+        }
+    }
+    println!("{} of {} seeds pass", (b - a) as usize - failed, b - a);
+}
+
+#[test]
+#[ignore = "checks every .mmd in MERMAID_C4_DIR"]
+fn sweep_c4_dir() {
+    let dir = std::env::var("MERMAID_C4_DIR").expect("MERMAID_C4_DIR");
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .expect("readable dir")
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "mmd"))
+        .collect();
+    files.sort();
+    let mut failed = 0;
+    for f in &files {
+        let src = std::fs::read_to_string(f).expect("readable file");
+        let Ok(crate::parse::Diagram::C4(d)) = crate::parse::parse(&src) else {
+            continue;
+        };
+        if let Some(msg) = failure(&d) {
+            failed += 1;
+            println!("{}: {msg}", f.display());
+        }
+    }
+    println!("{} of {} files pass", files.len() - failed, files.len());
 }
