@@ -196,10 +196,12 @@ pub(super) fn check_run_separation(s: &Scene) {
 /// Where `line` turns back across the page: a stretch of more than `TURN`
 /// one way across, then one as long the other way (#400: routes passing a
 /// header went past it and came back, or jogged sideways into a face).
-/// Two reversals are forced, not flagged: stepping round a shape or frame
-/// (`shapes`) one way, then back; and, once per end (`ends`: source, target), getting
-/// past the header of a frame (`heads`: frame, header text) holding that
-/// end, with the stretch on the end's side inside that frame. A route
+/// Two reversals are forced, not flagged, when the straight way across
+/// would hit what the route turns round: stepping round a shape, or a frame
+/// holding neither end (`shapes`), one way, then back; and, once per end
+/// (`ends`: source, target), getting past the header of a frame (`heads`:
+/// frame, header text) holding that end, with the stretch on the end's side
+/// inside that frame. A route
 /// passing nested headers one at a time, back and forth, takes a second
 /// such turn at one end and is flagged.
 pub(super) fn backtrack(
@@ -210,6 +212,11 @@ pub(super) fn backtrack(
 ) -> Option<Pt> {
     const TURN: f64 = 20.0;
     const WIGGLE: f64 = 4.0;
+    // How far off a shape a route keeps (`graph::unwind`, `EDGE_GAP`).
+    const CLEAR: f64 = 12.0;
+    // How far right of header text a passing route keeps
+    // (`HEADER_TEXT_CLEARANCE` plus `headers`' own clearance).
+    const HEADER_CLEAR: f64 = 14.0;
     // Stretches as (from x, to x, last point's index).
     let mut runs: Vec<(f64, f64, usize)> = Vec::new();
     let &first = line.first()?;
@@ -252,17 +259,30 @@ pub(super) fn backtrack(
             .copied()
             .unwrap_or(turn);
         let (lo, hi) = (turn.1.min(lift.1), turn.1.max(lift.1));
-        let beside = |r: &Rect| {
-            r.1 < hi - 1.0 && r.1 + r.3 > lo + 1.0 && (turn.0 < r.0 || turn.0 > r.0 + r.2)
+        // `r` is in the way: across the way back (between the turn and the
+        // column the route returns to), hit by the straight way from the
+        // leaving stretch's start to the arriving one's finish, and the
+        // turn column clear of it; a header also level with the stretch
+        // between the two (passed beside, not curved round).
+        let (near, far) = (turn.0.min(finish.0), turn.0.max(finish.0));
+        let clear_of = |r: &Rect| turn.0 < r.0 || turn.0 > r.0 + r.2;
+        let blocks = |r: &Rect| {
+            r.0 < far && r.0 + r.2 > near && segment_rect_overlap(start, finish, *r) > 0.0
         };
-        if shapes.iter().any(beside) {
+        let level = |r: &Rect| r.1 < hi - 1.0 && r.1 + r.3 > lo + 1.0;
+        let ours = |r: &Rect| ends.contains(r) || ends.iter().any(|e| holds(r, e));
+        // A route keeps `CLEAR` off a shape: in the way that far out too.
+        let wide = |r: &Rect| (r.0 - CLEAR, r.1, r.2 + 2.0 * CLEAR, r.3);
+        let round = |r: &Rect| blocks(&wide(r)) && clear_of(r);
+        if shapes.iter().filter(|r| !ours(r)).any(round) {
             continue;
         }
         let past = |end: usize, at: Pt| {
             !used[end]
-                && heads
-                    .iter()
-                    .any(|(f, h)| beside(h) && holds(f, &ends[end]) && inside(f, at))
+                && heads.iter().any(|(f, h)| {
+                    let w = (h.0, h.1, h.2 + HEADER_CLEAR, h.3);
+                    blocks(&w) && level(&w) && clear_of(h) && holds(f, &ends[end]) && inside(f, at)
+                })
         };
         if past(0, start) {
             used[0] = true;
@@ -331,6 +351,27 @@ mod backtrack_tests {
         ];
         let far: Rect = (-30.0, 160.0, 80.0, 40.0);
         assert!(backtrack(&line, &[], &[], [AWAY, far]).is_some());
+    }
+
+    #[test]
+    fn a_detour_round_a_shape_off_the_way_is_flagged() {
+        // #400 d2 "Backs onto": Price cache (482..702) to Cache (572..792)
+        // round the far side of the Outbox (300..532), out of the way of the
+        // straight drop: a needless detour, not a forced one (the Outbox is
+        // level with it and clear of its turn, which once sufficed).
+        let price: Rect = (482.0, 620.0, 220.0, 75.0);
+        let outbox: Rect = (300.0, 790.0, 232.0, 75.0);
+        let cache: Rect = (572.0, 960.0, 220.0, 85.0);
+        let line = [
+            (600.0, 695.0),
+            (600.0, 740.0),
+            (250.0, 740.0),
+            (250.0, 900.0),
+            (680.0, 900.0),
+            (680.0, 960.0),
+        ];
+        let shapes = [price, outbox, cache];
+        assert!(backtrack(&line, &shapes, &[], [price, cache]).is_some());
     }
 
     #[test]

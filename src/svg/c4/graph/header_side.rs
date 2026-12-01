@@ -9,7 +9,8 @@ use super::Pt;
 /// Whether route `r` (crossing the frame between its outside point `o` and
 /// inside point `i`) can drop past the header at `right_of` straight into
 /// its shape: it runs straight on into a shape (`shapes`) in the frame's
-/// first row whose face reaches that column, and no other end (`ends`)
+/// first row, or anywhere when its column is that close already, whose face
+/// reaches that column, and no other end (`ends`)
 /// sits there. Such a route never needs to come back at all.
 pub(super) fn drops_straight(
     r: &[Pt],
@@ -29,7 +30,7 @@ pub(super) fn drops_straight(
         .iter()
         .find(|s| end.0 > s.0 && end.0 < s.0 + s.2 && end.1 > s.1 && end.1 < s.1 + s.3);
     face.is_some_and(|s| {
-        s.1 <= inn.1 + EDGE_GAP
+        (s.1 <= inn.1 + EDGE_GAP || (right_of - inn.0).abs() <= 2.0 * EDGE_GAP)
             && right_of >= s.0 + END_INSET
             && right_of <= s.0 + s.2 - END_INSET
             && ends

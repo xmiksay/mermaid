@@ -5,6 +5,7 @@
 use super::super::super::label_layout::segment_rect_overlap;
 use super::super::outline::{Rect, Span};
 use super::super::{BOUNDARY_HDR, BOUNDARY_PAD};
+use super::detour::detour;
 use super::frames::{EDGE_GAP, HEADER_ROUTE_ROOM};
 use super::header_side::{drops_straight, passes_left};
 use super::Pt;
@@ -96,10 +97,22 @@ pub(super) fn pass_headers(
             .enumerate()
             .filter_map(|(n, r)| Some((n, r.as_ref()?)))
             .flat_map(|(n, r)| {
-                let band = r
-                    .iter()
-                    .filter(|p| p.1 > f.y0 && p.1 < floor && p.0 > lane && p.0 < f.x1)
-                    .map(move |p| (n, p.0));
+                // Every stretch through the band, where it runs mid-band.
+                let band = r.windows(2).filter_map(move |w| {
+                    let (a, b) = (w[0], w[1]);
+                    let (lo, hi) = (a.1.min(b.1).max(f.y0), a.1.max(b.1).min(floor));
+                    if hi <= lo {
+                        return None;
+                    }
+                    let y = (lo + hi) / 2.0;
+                    let t = if (b.1 - a.1).abs() < 1e-9 {
+                        0.0
+                    } else {
+                        (y - a.1) / (b.1 - a.1)
+                    };
+                    let x = a.0 + t * (b.0 - a.0);
+                    (x > lane && x < f.x1).then_some((n, x))
+                });
                 r.windows(2)
                     .filter_map(move |w| Some((n, top_crossing(w[0], w[1], f)?)))
                     .chain(band)
@@ -183,7 +196,7 @@ pub(super) fn pass_headers(
             }
             let depth = corridor(slot);
             if let Some(r) = routes[n].as_mut() {
-                *r = detour(r, (o, i), x, (f.y0, depth, columns[k]), frames);
+                *r = detour(r, (o, i), x, (f.y0, depth, columns[k]), (frames, shapes));
             }
             taken.retain(|&(m, _)| m != n);
             taken.extend([(n, x), (n, columns[k])]);
@@ -197,7 +210,11 @@ pub(super) fn pass_headers(
         let rights = (0..count).filter(|&k| !leftward[k]);
         for (slot, k) in rights.enumerate() {
             let ((n, o, i), own) = (passing[k], columns[k]);
-            while near(n, x, &taken) && x < f.x1 - EDGE_GAP {
+            // Already clear of the header at its own column: passes there,
+            // straight on as it ran.
+            let clear = own >= right_of;
+            x = if clear { own } else { x };
+            while !clear && near(n, x, &taken) && x < f.x1 - EDGE_GAP {
                 x += 1.0;
             }
             drop = if straight[k] {
@@ -212,7 +229,7 @@ pub(super) fn pass_headers(
                     (o, i),
                     x.min(f.x1 - EDGE_GAP),
                     (f.y0, depth, drop),
-                    frames,
+                    (frames, shapes),
                 );
             }
             taken.retain(|&(m, _)| m != n);
@@ -234,98 +251,6 @@ fn top_crossing(a: Pt, b: Pt, f: Span) -> Option<f64> {
     }
     let x = a.0 + (f.y0 - a.1) / (b.1 - a.1) * (b.0 - a.0);
     (x >= f.x0 && x <= f.x1).then_some(x)
-}
-
-/// Route `r` re-run between its outside point `o` and inside point `i`:
-/// through the frame's top edge (at `top`) at column `x`, down to the
-/// corridor at `depth`, across to column `drop` (`i`'s own, unless that is
-/// taken) and on into `i`.
-fn detour(
-    r: &[Pt],
-    (o, i): (usize, usize),
-    x: f64,
-    (top, depth, drop): (f64, f64, f64),
-    frames: &[(Span, Rect)],
-) -> Vec<Pt> {
-    let entering = o < i;
-    let mut walk: Vec<Pt> = r.to_vec();
-    let (o, i) = if entering {
-        (o, i)
-    } else {
-        walk.reverse();
-        (r.len() - 1 - o, r.len() - 1 - i)
-    };
-    let (Some(&out), Some(&inn)) = (walk.get(o), walk.get(i)) else {
-        return r.to_vec();
-    };
-    let mut head: Vec<Pt> = walk[..=o].to_vec();
-    if (out.0 - inn.0).abs() < 0.5 {
-        // Straight down into the frame: bend across after the last band
-        // that run passes (doubled), or the one its own end leaves by, so
-        // the bend stays in the gap above the frame.
-        let keep = head.len().min(2);
-        let last = (keep..head.len())
-            .rev()
-            .find(|&k| head[k] == head[k - 1] && head[k].1 < top - super::lanes::EXIT_STUB)
-            .unwrap_or(keep.saturating_sub(1));
-        // That point ending a bend into this column: bend straight for `x`
-        // from where that bend started instead, never back across.
-        let bent = last >= 3
-            && head[last - 2] == head[last - 3]
-            && (head[last - 2].0 - out.0).abs() >= 0.5
-            && (head[last].0 - out.0).abs() < 0.5;
-        let last = if bent { last - 2 } else { last };
-        head.truncate(last + 1);
-        // The bend waits until past every frame it would pass over on the
-        // way (`lanes` does the same), so it never cuts through one.
-        if let Some(&(cx, cy)) = head.last() {
-            let past = frames
-                .iter()
-                .map(|(g, _)| g.y1)
-                .zip(frames.iter().map(|(g, _)| (g.x0, g.x1)))
-                .filter(|&(b, (x0, x1))| b > cy && b < top && cx.max(x) > x0 && cx.min(x) < x1)
-                .map(|(b, _)| b + super::lanes::EXIT_STUB)
-                .fold(f64::NEG_INFINITY, f64::max);
-            if past.is_finite() && past < top - super::lanes::EXIT_STUB {
-                head.extend([(cx, past); 2]);
-            }
-        }
-    }
-    // Into the frame straight down at `x`, whatever came before. A bend
-    // that already ends just above the frame (`lanes`) ends at `x` instead,
-    // rather than turning back along the frame's edge.
-    let stub = (x, top - super::lanes::EXIT_STUB);
-    for q in head.iter_mut().skip(1).rev() {
-        if (q.1 - stub.1).abs() >= 0.5 {
-            break;
-        }
-        q.0 = x;
-    }
-    if head
-        .last()
-        .is_none_or(|q| (q.0 - x).abs() >= 0.5 || q.1 < stub.1 - 0.5)
-    {
-        if let Some(&q) = head.last() {
-            if head.len() < 2 || head[head.len() - 2] != q {
-                head.push(q);
-            }
-        }
-        head.extend([stub; 2]);
-    }
-    head.extend([(x, depth), (x, depth), (drop, depth), (drop, depth)]);
-    // Dropping at a column of its own, the rest of the way runs on there.
-    let own = inn.0;
-    head.extend(walk[i..].iter().map(|&p| {
-        if (p.0 - own).abs() < 0.5 {
-            (drop, p.1)
-        } else {
-            p
-        }
-    }));
-    if !entering {
-        head.reverse();
-    }
-    head
 }
 
 #[cfg(test)]
