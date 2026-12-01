@@ -12,7 +12,7 @@
 //! 4. horizontal coordinate assignment
 //! 5. edge routing (collect dummy positions as waypoints)
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use thiserror::Error;
 
 pub type NodeId = u32;
@@ -174,13 +174,11 @@ pub enum LayoutError {
     MissingSize(NodeId),
     #[error("duplicate node id {0}")]
     DuplicateNode(NodeId),
-    #[error("pinned node {0} has an edge pointing into its pinned side")]
-    PinnedAgainstEdge(NodeId),
 }
 
 mod balance;
 mod blocks;
-pub(crate) use blocks::entry as box_entry;
+pub(crate) use blocks::{entry as box_entry, laid_apart};
 mod coord;
 mod cycle;
 mod fence;
@@ -196,77 +194,18 @@ mod work;
 #[cfg(test)]
 mod tests;
 
-/// Nodes forced onto the outermost layers: `first` onto a dedicated layer
-/// above every other node, `last` onto one below every other node. Lets a
-/// caller anchor "port" nodes at a cluster's border so edges leaving the
-/// cluster are routed through its layers instead of through its nodes.
-/// A pinned node may only have edges pointing away from the pinned side
-/// (`first`: out-edges only, `last`: in-edges only); `layout_pinned`
-/// rejects anything else with [`LayoutError::PinnedAgainstEdge`]. Checking
-/// the input is enough: such a node is a pure source/sink, so it lies on no
-/// cycle and cycle removal never reverses one of its edges.
-///
-/// `order` fixes the left-to-right order of pinned nodes: a pinned layer
-/// whose nodes all have a key is sorted by it and left alone by crossing
-/// minimisation, which then arranges everything else around it.
-#[derive(Debug, Clone, Default)]
-pub struct LayerPins {
-    pub first: Vec<NodeId>,
-    pub last: Vec<NodeId>,
-    pub order: HashMap<NodeId, f64>,
-}
-
 pub fn layout_with(g: &Graph, cfg: &LayoutConfig) -> Result<Layout, LayoutError> {
-    layout_pinned(g, cfg, &LayerPins::default())
-}
-
-/// Lay `g` out with `pins`. Clusters no edge crosses (and transposed ones)
-/// are laid out on their own first; pins must then name nodes outside them.
-pub fn layout_pinned(
-    g: &Graph,
-    cfg: &LayoutConfig,
-    pins: &LayerPins,
-) -> Result<Layout, LayoutError> {
-    blocks::layout(g, cfg, pins)
+    blocks::layout(g, cfg)
 }
 
 /// The layered layout proper, every cluster laid out compound.
-fn layout_core(g: &Graph, cfg: &LayoutConfig, pins: &LayerPins) -> Result<Layout, LayoutError> {
+fn layout_core(g: &Graph, cfg: &LayoutConfig) -> Result<Layout, LayoutError> {
     let mut w = work::Work::from_input(g)?;
     nest::sanitize(&mut w);
-    let first = pin_indices(&w, &pins.first)?;
-    let last = pin_indices(&w, &pins.last)?;
-    let (first_ids, last_ids): (HashSet<NodeId>, HashSet<NodeId>) = (
-        pins.first.iter().copied().collect(),
-        pins.last.iter().copied().collect(),
-    );
-    for &(u, v) in &g.edges {
-        if first_ids.contains(&v) {
-            return Err(LayoutError::PinnedAgainstEdge(v));
-        }
-        if last_ids.contains(&u) {
-            return Err(LayoutError::PinnedAgainstEdge(u));
-        }
-    }
-    for (id, &key) in &pins.order {
-        let i = *w.real_idx.get(id).ok_or(LayoutError::UnknownNode(*id))?;
-        w.order_key[i] = Some(key);
-    }
     labels::reserve_loops(&mut w, &g.edge_label);
     cycle::remove(&mut w);
-    layer::assign_pinned(&mut w, &first, &last, cfg.pull_sources);
+    layer::assign(&mut w, cfg.pull_sources);
     order::minimize_crossings(&mut w, cfg.max_crossing_iter, cfg.transpose);
     coord::assign(&mut w, cfg);
     Ok(route::build(&w))
-}
-
-fn pin_indices(w: &work::Work, ids: &[NodeId]) -> Result<Vec<usize>, LayoutError> {
-    ids.iter()
-        .map(|id| {
-            w.real_idx
-                .get(id)
-                .copied()
-                .ok_or(LayoutError::UnknownNode(*id))
-        })
-        .collect()
 }

@@ -20,7 +20,7 @@ fn work() -> Work {
     let mut w = Work::from_input(&g).unwrap();
     super::super::nest::sanitize(&mut w);
     cycle::remove(&mut w);
-    layer::assign_pinned(&mut w, &[], &[], false);
+    layer::assign(&mut w, false);
     order::minimize_crossings(&mut w, 24, false);
     w
 }
@@ -82,7 +82,7 @@ fn contradicting_orders_still_keep_nodes_apart() {
     let mut w = Work::from_input(&g).unwrap();
     super::super::nest::sanitize(&mut w);
     cycle::remove(&mut w);
-    layer::assign_pinned(&mut w, &[], &[], false);
+    layer::assign(&mut w, false);
     order::minimize_crossings(&mut w, 24, false);
     let l = w.layers.len() - 1;
     w.layers[l].reverse();
@@ -127,7 +127,7 @@ fn a_moved_frame_side_clears_what_it_bounds() {
     let mut w = Work::from_input(&g).unwrap();
     super::super::nest::sanitize(&mut w);
     cycle::remove(&mut w);
-    layer::assign_pinned(&mut w, &[], &[], false);
+    layer::assign(&mut w, false);
     order::minimize_crossings(&mut w, 24, false);
     let mut x = vec![0.0; w.node_count()];
     let mut f = Fences::legalize(&w, &mut x, 40.0).expect("legal");

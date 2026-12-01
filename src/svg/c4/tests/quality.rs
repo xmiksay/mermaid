@@ -1,6 +1,6 @@
 //! Layout-quality regressions for #396 on the review fixtures: crossing
-//! caps, no runs along frame borders, labels on their own line, settled
-//! port sides, grid detours, and a time-boxed large diagram.
+//! caps, no runs along frame borders, labels on their own line, grid
+//! detours, and a time-boxed large diagram.
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};

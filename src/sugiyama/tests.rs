@@ -147,28 +147,6 @@ fn parallel_edges_keep_their_own_dummy_chains() {
     assert_ne!(a[1], b[1], "parallel edges share a dummy");
 }
 
-#[test]
-fn pins_against_an_edge_are_rejected() {
-    use super::{layout_pinned, LayerPins};
-    let g = make_graph(&[1, 2], &[(1, 2)], (10.0, 10.0));
-    let into_first = LayerPins {
-        first: vec![2],
-        ..LayerPins::default()
-    };
-    assert_eq!(
-        layout_pinned(&g, &LayoutConfig::default(), &into_first).err(),
-        Some(LayoutError::PinnedAgainstEdge(2))
-    );
-    let out_of_last = LayerPins {
-        last: vec![1],
-        ..LayerPins::default()
-    };
-    assert_eq!(
-        layout_pinned(&g, &LayoutConfig::default(), &out_of_last).err(),
-        Some(LayoutError::PinnedAgainstEdge(1))
-    );
-}
-
 fn labelled(nodes: &[NodeId], edges: &[(NodeId, NodeId)], labels: &[(usize, (f64, f64))]) -> Graph {
     Graph {
         edge_label: labels.iter().copied().collect(),

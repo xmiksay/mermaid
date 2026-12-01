@@ -135,6 +135,16 @@ pub(super) fn plan_rels<'a>(
     }
     // Self-loops first (enclosure routes then slide clear of their ends too).
     deferred.sort_by_key(|&(i, ..)| rels[i].from != rels[i].to);
+    // Lines as drawn: a spline strays well off its control points.
+    let drawn = |p: &RoutePath| {
+        if p.1 {
+            curve_basis_points(&p.0)
+        } else {
+            p.0.clone()
+        }
+    };
+    let mut shown: Vec<Option<Vec<(f64, f64)>>> =
+        paths.iter().map(|p| p.as_ref().map(drawn)).collect();
     for (i, start, end) in deferred {
         if paths[i].is_some() {
             continue;
@@ -148,22 +158,22 @@ pub(super) fn plan_rels<'a>(
             .collect();
         paths[i] = if rels[i].from == rels[i].to {
             // The shape's own earlier loops are nested round, not avoided.
-            let lines: Vec<&[(f64, f64)]> = paths
+            let lines: Vec<&[(f64, f64)]> = shown
                 .iter()
                 .zip(rels)
                 .filter(|(_, r)| !(r.from == r.to && r.from == rels[i].from))
-                .filter_map(|(p, _)| p.as_ref().map(|(p, _)| p.as_slice()))
+                .filter_map(|(p, _)| p.as_deref())
                 .collect();
             Some((self_loop(start, placement, &taken, &lines), true))
         } else {
             let label =
                 RelLabel::new(&rels[i], placement.narrow_labels).map_or((0.0, 0.0), |l| (l.w, l.h));
-            let lines: Vec<&[(f64, f64)]> =
-                paths.iter().flatten().map(|(p, _)| p.as_slice()).collect();
+            let lines: Vec<&[(f64, f64)]> = shown.iter().flatten().map(Vec::as_slice).collect();
             enclosure_route(start, end, placement, (&taken, &lines), label)
                 .map(|p| (p, false))
                 .or_else(|| straight.get(i).cloned().flatten())
         };
+        shown[i] = paths[i].as_ref().map(drawn);
     }
     let mut plans: Vec<RelPlan<'a>> = rels
         .iter()

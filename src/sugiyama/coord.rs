@@ -345,7 +345,7 @@ mod tests {
         };
         let mut w = Work::from_input(&g).unwrap();
         cycle::remove(&mut w);
-        layer::assign_pinned(&mut w, &[], &[], false);
+        layer::assign(&mut w, false);
         order::minimize_crossings(&mut w, 24, false);
         w
     }

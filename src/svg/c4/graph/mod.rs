@@ -1,49 +1,38 @@
 //! Graph mode: the layered (`sugiyama`) layout for diagrams with many
 //! relations or an explicit `LAYOUT_*()` direction.
 //!
-//! Boundaries are laid out as compound clusters, bottom-up: each boundary's
-//! direct items (shapes and already-laid-out child boundaries) get their own
-//! layered pass, and the resulting frame then takes part in its parent's pass
-//! as a single node. So a frame always encloses exactly its members, and
-//! sibling frames and foreign shapes can never overlap it — by construction,
-//! not by post-hoc nudging.
-//!
-//! A relation leaving a boundary is routed inside that boundary towards a
-//! *port*: a point-sized node pinned onto the boundary's first or last layer,
-//! on the side facing the relation's other end, so the inner pass threads it
-//! between the members (via its dummy nodes) to the frame edge instead of
-//! straight through them. `route::assemble` stitches the per-level pieces.
+//! The whole diagram is one compound layout (#400): every shape a node,
+//! every boundary a cluster whose frame holds exactly its members, every
+//! relation one edge with its own chain of dummies. A relation leaving one
+//! boundary for another crosses both frames in the order the layout gives
+//! its dummies, so its crossings agree end to end. A relation to a boundary
+//! is laid out to a member standing in for it and cut at the frame.
 //!
 //! Sugiyama only lays out top-down; left-right swaps every size going in and
 //! every coordinate coming out (the flowchart `LR` transform).
 
 use std::collections::HashMap;
 
-use crate::parse::{C4BoundaryKind, C4Diagram, C4LayoutDirection, C4Relation};
-use crate::sugiyama::{LayoutConfig, LayoutError};
+use crate::parse::{C4Diagram, C4LayoutDirection, C4Relation};
+use crate::sugiyama::{layout_with, Cluster, LayoutConfig, LayoutError};
 
 use super::outline::{Rect, Span};
-use super::rel_loop::enclosure_room;
-use super::rel_loop::loop_room;
-use super::text::bundle_label_extent;
-use super::{header_min_w, BoundaryBox, Placement};
+use super::rel_loop::{enclosure_room, loop_room};
+use super::text::{bundle_label_extent, shape_size};
+use super::Placement;
 
 mod ends;
 mod frames;
+mod headers;
+mod lanes;
 mod legs;
+mod model;
 mod orient;
-mod pass;
-mod route;
-mod runs;
-#[cfg(test)]
-mod tests;
-mod tree;
+mod place;
+mod tracks;
 
-use ends::{ease_ends, snap_slivers, spread_ends, Scenery};
-use legs::bow_apart;
-use pass::Pass;
-use route::assemble;
-use tree::{rel_path, RelPath, Tree};
+use ends::{END_INSET, MIN_END_GAP};
+use model::Model;
 
 type Pt = (f64, f64);
 
@@ -61,6 +50,10 @@ pub(super) const TRACK_GAP: f64 = 12.0;
 const LABEL_STACK_GAP: f64 = 12.0;
 const NODE_GAP_TD: f64 = 50.0;
 const NODE_GAP_LR: f64 = 40.0;
+/// The most a crowded gap's tracks may deepen the layer gap.
+const MAX_CROWD_ROOM: f64 = 800.0;
+/// The header text block sits this far into its frame (`draw_boundary_rect`).
+const HEADER_TEXT_X: f64 = 14.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct Dir {
@@ -83,25 +76,11 @@ impl Dir {
         let (w, h) = self.swap((r.2, r.3));
         (x, y, w, h)
     }
-}
 
-/// A cluster laid out in its own top-down coordinate space.
-pub(super) struct Local {
-    /// Frame around the items, including boundary padding.
-    frame: Span,
-    /// The boundary's header text block, which routes must not cross.
-    header: Option<Span>,
-    centers: Vec<Pt>,
-    sizes: Vec<Pt>,
-    /// Relation index → its piece at this level, in relation order: from
-    /// the source item (or the port it enters by) to the target item (or the
-    /// port it leaves by).
-    rel_pts: HashMap<usize, Vec<Pt>>,
-}
-
-impl Local {
-    fn size(&self) -> Pt {
-        (self.frame.x1 - self.frame.x0, self.frame.y1 - self.frame.y0)
+    fn span(self, s: Span) -> Span {
+        let (x0, y0) = self.swap((s.x0, s.y0));
+        let (x1, y1) = self.swap((s.x1, s.y1));
+        Span::new(x0, y0, x1, y1)
     }
 }
 
@@ -111,143 +90,81 @@ pub(super) fn graph_placement(d: &C4Diagram, font_size: f64) -> Result<Placement
     let dir = Dir {
         lr: d.layout_direction == Some(C4LayoutDirection::LeftRight),
     };
-    let tree = Tree::build(&d.elements);
-    let paths: Vec<Option<RelPath>> = d.relations.iter().map(|r| rel_path(&tree, r)).collect();
-    let pass = Pass {
-        tree: &tree,
-        paths: &paths,
-        rels: &d.relations,
+    let rels = &d.relations;
+    let m = Model::build(&d.elements);
+    let loops = loop_room(rels, dir.lr);
+    let enclosures = enclosure_room(&d.elements, rels, dir.lr);
+    let room = |alias: &str, of: &HashMap<&str, f64>| of.get(alias).copied().unwrap_or(0.0);
+    // Shapes are drawn at their own size; a self-relation's loop and label
+    // need room beside them, which the layout reserves on both sides.
+    let drawn: Vec<Pt> = m
+        .leaves
+        .iter()
+        .map(|el| {
+            let (w, h) = dir.swap(shape_size(el));
+            (w.max(face_need(rels, &el.alias)), h)
+        })
+        .collect();
+    let sizes: Vec<Pt> = m
+        .leaves
+        .iter()
+        .zip(&drawn)
+        .map(|(el, &(w, h))| {
+            let (dw, dh) = dir.swap((2.0 * room(&el.alias, &loops), 0.0));
+            (w + dw, h + dh)
+        })
+        .collect();
+    let clusters: Vec<Cluster> = m
+        .frames
+        .iter()
+        .zip(&m.frame_in)
+        .map(|(b, &parent)| {
+            let pads = (room(&b.alias, &enclosures), room(&b.alias, &loops));
+            let mut c = frames::cluster(b, dir, font_size, pads);
+            c.parent = parent;
+            c
+        })
+        .collect();
+    let mut cfg = layout_config(rels, dir);
+    let lay = place::Lay {
+        m: &m,
+        rels,
         dir,
-        cfg: layout_config(&d.relations, dir),
         font_size,
-        loops: loop_room(&d.relations, dir.lr),
-        enclosures: enclosure_room(&d.elements, &d.relations, dir.lr),
+        drawn: &drawn,
+        sizes: &sizes,
     };
-    let (locals, offset) = pass.settle()?;
-
-    let mut out = Placement {
-        curved: true,
-        narrow_labels: dir.lr,
-        ..Placement::default()
-    };
-    emit(&tree, 0, &locals, &offset, dir, font_size, &mut out);
-
-    let mut marks = route::FrameMarks::default();
-    let mut routes: Vec<Option<Vec<Pt>>> = paths
-        .iter()
-        .enumerate()
-        .map(|(i, p)| assemble(p.as_ref()?, i, &locals, &offset, dir.lr, &mut marks))
-        .collect();
-    let shape = |alias: &str| {
-        let &(c, i) = tree.home.get(alias)?;
-        tree.clusters[c].opens[i]
-            .is_none()
-            .then(|| ((c, i), locals[c].sizes[i].0))
-    };
-    let ends: Vec<_> = d
-        .relations
-        .iter()
-        .map(|r| [shape(&r.from), shape(&r.to)])
-        .collect();
-    let shapes: Vec<((usize, usize), Rect)> = (0..tree.clusters.len())
-        .flat_map(|c| {
-            let (locals, offset, tree) = (&locals, &offset, &tree);
-            (0..tree.clusters[c].items.len())
-                .filter(move |&i| tree.clusters[c].opens[i].is_none())
-                .map(move |i| {
-                    let (cx, cy) = add(locals[c].centers[i], offset[c]);
-                    let (w, h) = locals[c].sizes[i];
-                    ((c, i), (cx - w / 2.0, cy - h / 2.0, w, h))
-                })
-        })
-        .collect();
-    // A relation ending on a boundary is routed to a port among its members:
-    // those members are not in the way.
-    let opens = |alias: &str| {
-        let &(c, i) = tree.home.get(alias)?;
-        tree.clusters[c].opens[i]
-    };
-    let under = |mut c: usize, cc: usize| loop {
-        if c == cc {
-            break true;
-        }
-        match tree.clusters[c].parent {
-            Some(p) => c = p,
-            None => break false,
-        }
-    };
-    let skip: Vec<Vec<(usize, usize)>> = d
-        .relations
-        .iter()
-        .map(|r| {
-            let frames: Vec<usize> = [&r.from, &r.to]
-                .into_iter()
-                .filter_map(|a| opens(a))
-                .collect();
-            shapes
-                .iter()
-                .filter(|((c, _), _)| frames.iter().any(|&cc| under(*c, cc)))
-                .map(|&(k, _)| k)
-                .collect()
-        })
-        .collect();
-    let frames: Vec<Span> = (0..tree.clusters.len())
-        .filter(|&c| tree.clusters[c].boundary.is_some())
-        .map(|c| locals[c].frame.shift(offset[c]))
-        .collect();
-    let headers: Vec<Rect> = (0..tree.clusters.len())
-        .filter_map(|c| Some(locals[c].header?.shift(offset[c]).to_rect()))
-        .collect();
-    let scenery = Scenery {
-        shapes: &shapes,
-        skip: &skip,
-        frames: &frames,
-        headers: &headers,
-    };
-    spread_ends(&mut routes, &ends, &scenery);
-    let rects: Vec<Rect> = shapes.iter().map(|&(_, r)| r).collect();
-    bow_apart(&mut routes, &rects);
-    out.routes = routes
-        .into_iter()
-        .map(|r| {
-            let eased = snap_slivers(ease_ends(&r?));
-            Some(eased.into_iter().map(|p| dir.swap(p)).collect())
-        })
-        .collect();
-    Ok(out)
+    let (g, edges) = m.graph(rels, sizes.clone(), clusters.clone());
+    let (out, lack, crowd) = lay.place(&g, &edges, &layout_with(&g, &cfg)?);
+    if lack.iter().all(|&l| l <= 0.0) && crowd <= 0.0 {
+        return Ok(out);
+    }
+    // Some header has more routes passing it than room beside it, or some
+    // gap more tracks than depth: widen those frames, deepen the gaps (a
+    // gap holding frame edges gets half the layer gap's growth) and lay
+    // out once more.
+    cfg.layer_gap += (2.0 * crowd).clamp(0.0, MAX_CROWD_ROOM);
+    let mut clusters = clusters;
+    for (c, l) in clusters.iter_mut().zip(&lack) {
+        let (w, h) = dir.swap(c.min);
+        c.min = dir.swap((w + l.max(0.0), h));
+    }
+    let (g, edges) = m.graph(rels, sizes.clone(), clusters);
+    Ok(lay.place(&g, &edges, &layout_with(&g, &cfg)?).0)
 }
 
-/// Emit cluster `c`'s shapes and boundary frames in declaration (pre-)order,
-/// the order `rel::endpoint_shapes` relies on to resolve duplicate aliases.
-fn emit(
-    tree: &Tree,
-    c: usize,
-    locals: &[Local],
-    offset: &[Pt],
-    dir: Dir,
-    font_size: f64,
-    out: &mut Placement,
-) {
-    let cluster = &tree.clusters[c];
-    for (i, el) in cluster.items.iter().enumerate() {
-        if let Some(cc) = cluster.opens[i] {
-            let frame = locals[cc].frame.shift(offset[cc]);
-            out.boundaries.push(BoundaryBox {
-                alias: el.alias.clone(),
-                label: el.label.clone(),
-                kind: el.boundary_kind.unwrap_or(C4BoundaryKind::Generic),
-                type_text: el.boundary_type.clone(),
-                rect: dir.rect(frame.to_rect()),
-                header_w: header_min_w(el, font_size) - 28.0,
-            });
-            emit(tree, cc, locals, offset, dir, font_size, out);
-        } else {
-            let (cx, cy) = add(locals[c].centers[i], offset[c]);
-            let (w, h) = locals[c].sizes[i];
-            out.leaves
-                .push(((*el).clone(), dir.rect((cx - w / 2.0, cy - h / 2.0, w, h))));
-        }
-    }
+/// Length a shape's in/out face (its top-down width) needs so that, even
+/// if every relation touching it ended on one face, the ends stay
+/// `MIN_END_GAP` apart. Only bites in left-right layouts, where that face
+/// is the shape's (short) screen height; sizing only for the busier face
+/// was tried and cost crossings, as ends do not split cleanly by
+/// direction.
+fn face_need(rels: &[C4Relation], alias: &str) -> f64 {
+    let ends = rels
+        .iter()
+        .filter(|r| r.from != r.to && (r.from == alias || r.to == alias))
+        .count();
+    2.0 * END_INSET + ends.saturating_sub(1) as f64 * MIN_END_GAP
 }
 
 fn layout_config(rels: &[C4Relation], dir: Dir) -> LayoutConfig {
@@ -273,8 +190,4 @@ fn layout_config(rels: &[C4Relation], dir: Dir) -> LayoutConfig {
         max_crossing_iter: 48,
         ..LayoutConfig::default()
     }
-}
-
-fn add(a: Pt, b: Pt) -> Pt {
-    (a.0 + b.0, a.1 + b.1)
 }
