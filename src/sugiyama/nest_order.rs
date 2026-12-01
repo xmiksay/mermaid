@@ -106,11 +106,16 @@ fn sort_in(
             .filter(|&i| matches!(groups[order[i]].0, Entity::Cluster(_)))
             .collect();
         let mut cs: Vec<usize> = slots.iter().map(|&i| order[i]).collect();
+        // Ties go by cluster index, so siblings that average alike still
+        // take one order on every layer.
         let rank = |g: usize| match groups[g].0 {
-            Entity::Cluster(c) => global.get(c).copied().unwrap_or(0.0),
-            Entity::Node(_) => 0.0,
+            Entity::Cluster(c) => (global.get(c).copied().unwrap_or(0.0), c),
+            Entity::Node(_) => (0.0, 0),
         };
-        cs.sort_by(|&a, &b| rank(a).total_cmp(&rank(b)));
+        cs.sort_by(|&a, &b| {
+            let (ra, rb) = (rank(a), rank(b));
+            ra.0.total_cmp(&rb.0).then(ra.1.cmp(&rb.1))
+        });
         for (&i, g) in slots.iter().zip(cs) {
             order[i] = g;
         }

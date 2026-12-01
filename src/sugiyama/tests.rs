@@ -318,3 +318,47 @@ fn further_loops_on_one_node_run_well_apart() {
     let (cy, end) = (l.node_pos[&1].1, |p: &Vec<(f64, f64)>| p[p.len() - 1].1);
     assert!((end(a) - cy) * (end(b) - cy) < 0.0, "{a:?} {b:?}");
 }
+
+#[test]
+fn sibling_frames_whose_members_average_alike_never_interleave() {
+    // #400 (seed 562): frames 1 and 2 inside frame 0, their members' mean
+    // positions tied, used to take opposite orders on their two layers and
+    // overlap; a frame beside 0 then overlapped it too.
+    let cluster = |parent: Option<usize>, nodes: Vec<NodeId>| super::Cluster {
+        parent,
+        nodes,
+        pad: [28.0; 4],
+        ..Default::default()
+    };
+    let g = Graph {
+        clusters: vec![
+            cluster(None, vec![10]),
+            cluster(Some(0), vec![3, 4, 5]),
+            cluster(Some(0), vec![7, 8, 9]),
+            cluster(None, vec![12, 13]),
+            cluster(None, vec![]),
+            cluster(Some(4), vec![16, 17]),
+            cluster(None, vec![19, 20]),
+        ],
+        ..make_graph(
+            &[3, 4, 5, 7, 8, 9, 10, 12, 13, 16, 17, 19, 20, 21],
+            &[
+                (19, 3),
+                (5, 8),
+                (8, 21),
+                (19, 21),
+                (4, 9),
+                (12, 16),
+                (7, 17),
+                (12, 10),
+            ],
+            (60.0, 44.0),
+        )
+    };
+    let l = layout_with(&g, &LayoutConfig::default()).expect("layout");
+    let b: Vec<[f64; 4]> = l.cluster_box.iter().map(|b| b.expect("frame")).collect();
+    let apart =
+        |p: [f64; 4], q: [f64; 4]| p[2] <= q[0] || q[2] <= p[0] || p[3] <= q[1] || q[3] <= p[1];
+    assert!(apart(b[1], b[2]), "{:?} {:?}", b[1], b[2]);
+    assert!(apart(b[0], b[6]), "{:?} {:?}", b[0], b[6]);
+}
