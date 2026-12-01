@@ -1,0 +1,13 @@
+C4Container
+title Order platform
+Person(user, "Customer", "Places orders")
+System_Boundary(shop, "Online shop platform including checkout, payments, fulfilment and customer notification services") {
+  Container(web, "Web shop", "Vue", "Browse and order")
+  Container(api, "Order API", "Rust", "Accepts orders")
+  ContainerDb(db, "Orders DB", "Postgres", "Order records")
+}
+System_Ext(pay, "Payment provider", "Card payments")
+Rel(user, web, "Uses", "HTTPS")
+Rel(web, api, "Places order", "JSON")
+Rel(api, db, "Stores", "SQL")
+Rel(api, pay, "Charges card", "HTTPS")
