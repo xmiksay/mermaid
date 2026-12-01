@@ -6,11 +6,16 @@ use std::collections::HashMap;
 
 use crate::parse::C4Relation;
 
+use super::super::builder::curve_basis_points;
 use super::grid_route::{blocked, detour, square_off};
 use super::outline::{center, clip_route, contains, Rect};
-use super::rel_route::{Endpoint, RoutePath};
+use super::rel_label::inflate;
+use super::rel_route::{runs_along, Endpoint, RoutePath};
 use super::text::RelLabel;
 use super::Placement;
+
+/// How close a detour may pass a shape it does not end on.
+const HUG: f64 = 4.0;
 
 /// Least spacing between parallel straight connectors joining the same two
 /// shapes, and how far inside each shape their shifted ends must stay.
@@ -291,7 +296,16 @@ pub(super) fn straight_routes(
         let aims = |r: Rect| {
             let (cx, cy) = center(r);
             let (sx, sy) = (r.2 / 4.0, r.3 / 4.0);
-            [(cx - sx, cy), (cx + sx, cy), (cx, cy - sy), (cx, cy + sy)]
+            vec![
+                (cx - sx, cy),
+                (cx + sx, cy),
+                (cx, cy - sy),
+                (cx, cy + sy),
+                (cx - sx, cy - sy),
+                (cx + sx, cy - sy),
+                (cx - sx, cy + sy),
+                (cx + sx, cy + sy),
+            ]
         };
         let search = |a: (f64, f64), b: (f64, f64)| {
             let d = detour(a, b, [start.1, end.1], &obstacles, &others)?;
@@ -304,20 +318,47 @@ pub(super) fn straight_routes(
         // Centre to centre first; if an end lands on another line's end,
         // aim that end off-centre instead.
         let (sc, ec) = (center(start.1), center(end.1));
+        let lines: Vec<&[(f64, f64)]> = others.iter().map(Vec::as_slice).collect();
+        let shares = |p: &[(f64, f64)]| p.windows(2).any(|w| runs_along(w[0], w[1], &lines));
+        // Skimming past a shape reads as running along its border.
+        let near: Vec<Rect> = obstacles.iter().map(|&o| inflate(o, HUG)).collect();
+        let hugs = |p: &[(f64, f64)]| blocked(&curve_basis_points(p), &near);
         let mut found = search(sc, ec);
         if let Some(first) = found.clone() {
             let (head, tail) = (crowded_at(first[0]), crowded_at(first[first.len() - 1]));
-            if head || tail {
-                let tries: Vec<((f64, f64), (f64, f64))> = if tail {
+            if head || tail || shares(&first) || hugs(&first) {
+                // The crowded end first, then both ends off-centre.
+                let mut tries: Vec<((f64, f64), (f64, f64))> = if tail {
                     aims(end.1).into_iter().map(|b| (sc, b)).collect()
                 } else {
                     aims(start.1).into_iter().map(|a| (a, ec)).collect()
                 };
-                if let Some(p) = tries.into_iter().find_map(|(a, b)| {
-                    search(a, b).filter(|p| !crowded_at(p[0]) && !crowded_at(p[p.len() - 1]))
-                }) {
-                    found = Some(p);
+                for a in aims(start.1) {
+                    tries.extend(aims(end.1).into_iter().map(|b| (a, b)));
                 }
+                // The first clean one; failing that, one that shares no
+                // stretch and skims no shape, its ends furthest from the
+                // others'.
+                let room = |p: &[(f64, f64)]| {
+                    [p[0], p[p.len() - 1]]
+                        .iter()
+                        .flat_map(|e| taken.iter().map(move |q| (q.0 - e.0).hypot(q.1 - e.1)))
+                        .fold(f64::INFINITY, f64::min)
+                };
+                let score = |p: &[(f64, f64)]| (!shares(p) && !hugs(p), room(p).min(END_GAP));
+                let mut best = (score(&first), first);
+                for (a, b) in tries {
+                    let Some(p) = search(a, b) else { continue };
+                    let sc = score(&p);
+                    let better = sc.0 && !best.0 .0 || (sc.0 == best.0 .0 && sc.1 > best.0 .1);
+                    if better {
+                        best = (sc, p);
+                    }
+                    if best.0 .0 && best.0 .1 >= END_GAP {
+                        break;
+                    }
+                }
+                found = Some(best.1);
             }
         }
         if let Some(path) = found {
