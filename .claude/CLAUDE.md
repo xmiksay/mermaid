@@ -126,3 +126,17 @@ a committed gallery file drifts from the samples.
 - **Hard gate: never push until `make verify` passes** (fmt-check + clippy
   `-D warnings` + the full test suite). No exceptions — a red `verify` means
   the branch stays local.
+
+## Issues
+
+Issues are about problematic SVG output and must be checkable by eye:
+
+- Each problem carries at least one example: what to look at, the diagram
+  source in a ```` ```mermaid ```` block (GitHub renders it with real Mermaid
+  as the reference), and the `mermaid-svg` render as a PNG.
+- Validate every source with Mermaid's own parser before posting; GitHub
+  shows a parse error instead of the reference otherwise. Prefer small,
+  realistic diagrams over fuzz input.
+- PNGs live on the orphan `issue-assets` branch under `v<version>/`
+  (source `.mmd` next to each PNG) and are linked by their
+  `raw.githubusercontent.com` URL. That branch is never merged.
