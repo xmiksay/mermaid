@@ -8,9 +8,10 @@ use crate::parse::C4Relation;
 
 use super::super::builder::curve_basis_points;
 use super::grid_route::{blocked, detour, square_off};
-use super::outline::{center, clip_route, contains, Rect};
+use super::outline::{center, clip_route, Rect};
 use super::rel_label::inflate;
 use super::rel_route::{runs_along, Endpoint, RoutePath};
+use super::straight_fit::{collinear, fans_out, pull_inside, turns_back, well_inside, Drawn};
 use super::text::RelLabel;
 use super::Placement;
 
@@ -22,78 +23,12 @@ const FRAME_SKIN: f64 = 2.0;
 /// Least spacing between parallel straight connectors joining the same two
 /// shapes, and how far inside each shape their shifted ends must stay.
 const PARALLEL_GAP: f64 = 18.0;
-const PARALLEL_INSET: f64 = 8.0;
+use super::straight_fit::PARALLEL_INSET;
 /// Least distance between two relations' ends on one shape.
 const END_GAP: f64 = 12.0;
 
-/// Whether two centre lines run on top of each other: nearly parallel, and
-/// each end of one within a few pixels of the other's line.
-fn collinear(a: [(f64, f64); 2], b: [(f64, f64); 2]) -> bool {
-    const NEAR: f64 = 6.0;
-    let dist = |p: (f64, f64), [s, e]: [(f64, f64); 2]| {
-        let (dx, dy) = (e.0 - s.0, e.1 - s.1);
-        let len = dx.hypot(dy).max(1e-9);
-        ((p.0 - s.0) * dy - (p.1 - s.1) * dx).abs() / len
-    };
-    let (da, db) = (
-        (a[1].0 - a[0].0, a[1].1 - a[0].1),
-        (b[1].0 - b[0].0, b[1].1 - b[0].1),
-    );
-    let cos = (da.0 * db.0 + da.1 * db.1).abs() / (da.0.hypot(da.1) * db.0.hypot(db.1)).max(1e-9);
-    cos > 0.998 && dist(a[0], b) < NEAR && dist(a[1], b) < NEAR
-}
-
-/// Whether `p` lies inside `ep`'s drawn outline, `PARALLEL_INSET` clear of
-/// its border.
-fn well_inside(p: (f64, f64), ep: Endpoint) -> bool {
-    let d = PARALLEL_INSET;
-    [(0.0, 0.0), (d, 0.0), (-d, 0.0), (0.0, d), (0.0, -d)]
-        .iter()
-        .all(|(dx, dy)| contains(ep.0, ep.1, (p.0 + dx, p.1 + dy)))
-}
-
-/// `p`, or the point nearest it on the way to `ep`'s centre that is
-/// `well_inside`.
-fn pull_inside(p: (f64, f64), ep: Endpoint) -> (f64, f64) {
-    let c = center(ep.1);
-    if well_inside(p, ep) || !well_inside(c, ep) {
-        return p;
-    }
-    let (mut a, mut b) = (c, p);
-    for _ in 0..32 {
-        let m = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-        if well_inside(m, ep) {
-            a = m;
-        } else {
-            b = m;
-        }
-    }
-    a
-}
-
-/// A centre-to-centre line already placed, with its two shapes.
-type Drawn = ([(f64, f64); 2], Rect, Rect);
 /// A straight connector clipped to its outlines, with its two ends.
 type Straight = (Vec<(f64, f64)>, Endpoint, Endpoint);
-
-/// Whether `route`'s end `k` (on `shape`) leaves that shape within 8° of an
-/// earlier line `o` that also starts or ends on it.
-fn fans_out(route: [(f64, f64); 2], k: usize, shape: Rect, o: &Drawn) -> bool {
-    let outward = |r: [(f64, f64); 2], at: usize| {
-        let (a, b) = (r[at], r[1 - at]);
-        let len = (b.0 - a.0).hypot(b.1 - a.1).max(1e-9);
-        ((b.0 - a.0) / len, (b.1 - a.1) / len)
-    };
-    let shared = if o.1 == shape {
-        0
-    } else if o.2 == shape {
-        1
-    } else {
-        return false;
-    };
-    let (u, v) = (outward(route, k), outward(o.0, shared));
-    u.0 * v.0 + u.1 * v.1 > 0.99
-}
 
 /// Straight centre-to-centre connectors, clipped to both outlines; several
 /// relations between the same two shapes (either direction) are offset
@@ -361,16 +296,19 @@ pub(super) fn straight_routes(
                         .flat_map(|e| taken.iter().map(move |q| (q.0 - e.0).hypot(q.1 - e.1)))
                         .fold(f64::INFINITY, f64::min)
                 };
-                let score = |p: &[(f64, f64)]| (!shares(p) && !hugs(p), room(p).min(END_GAP));
+                // Clean first, then not hooking back into an end, then room.
+                let score = |p: &[(f64, f64)]| {
+                    let clean = !shares(p) && !hugs(p);
+                    (clean, !turns_back(p), room(p).min(END_GAP))
+                };
                 let mut best = (score(&first), first);
                 for (a, b) in tries {
                     let Some(p) = search(a, b) else { continue };
                     let sc = score(&p);
-                    let better = sc.0 && !best.0 .0 || (sc.0 == best.0 .0 && sc.1 > best.0 .1);
-                    if better {
+                    if sc > best.0 {
                         best = (sc, p);
                     }
-                    if best.0 .0 && best.0 .1 >= END_GAP {
+                    if best.0 .0 && best.0 .1 && best.0 .2 >= END_GAP {
                         break;
                     }
                 }
@@ -382,20 +320,4 @@ pub(super) fn straight_routes(
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn collinear_lines_are_recognised() {
-        let a = [(0.0, 0.0), (100.0, 0.0)];
-        assert!(collinear(a, [(0.0, 2.0), (200.0, 3.0)]));
-        assert!(
-            !collinear(a, [(0.0, 20.0), (100.0, 20.0)]),
-            "parallel, apart"
-        );
-        assert!(!collinear(a, [(0.0, 0.0), (100.0, 50.0)]), "diverging");
-    }
 }

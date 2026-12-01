@@ -63,7 +63,8 @@ src/
 │   │                ranks.rs (ranks level by level), place.rs (one pass → placement),
 │   │                lanes.rs (routes through bands and frame edges), tracks.rs (shallow
 │   │                bends on tracks), frames.rs (boundary clusters, frame ends),
-│   │                headers.rs (routes past header text), ends.rs (face slots),
+│   │                headers.rs (routes past header text), header_side.rs (which way
+│   │                past a header), ends.rs (face slots),
 │   │                legs.rs (merged slanted legs bowed apart)
 │   └── {pie,er,gantt,journey,sankey,quadrant,xychart,radar,packet,
 │        mindmap,gitgraph,requirement,architecture,kanban,treemap}.rs

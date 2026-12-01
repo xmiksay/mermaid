@@ -142,6 +142,17 @@ impl Lanes {
         if n < 2 {
             return pts.to_vec();
         }
+        // A dummy on a layer holding no shape (its band is empty) need not
+        // sit past both its neighbours' columns: between them the route
+        // runs on without stepping out and back.
+        let mut pts = pts.to_vec();
+        for k in 1..n - 1 {
+            if self.band(ctx, pts[k].1).is_none() {
+                let (a, b) = (pts[k - 1].0, pts[k + 1].0);
+                pts[k].0 = pts[k].0.clamp(a.min(b), a.max(b));
+            }
+        }
+        let pts = pts.as_slice();
         let frames: &[Span] = self.contexts.get(&ctx).map_or(&[], |c| &c.frames);
         let mut out: Vec<Pt> = Vec::with_capacity(n * 8);
         let mut last = pts[0].1;

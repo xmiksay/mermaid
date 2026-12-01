@@ -146,8 +146,8 @@ fn generated_corpus_holds_every_invariant() {
     // The first 120 seeds, plus seeds the review's wider runs caught (and
     // the #400 rework's: every seed to 599 passes `sweep_corpus_seeds`).
     let regressions = [
-        100, 121, 122, 123, 128, 144, 153, 195, 249, 294, 325, 364, 394, 411, 426, 435, 438, 450,
-        457, 461, 481, 504, 515, 560, 562, 592,
+        100, 121, 122, 123, 128, 131, 144, 153, 172, 176, 195, 249, 294, 325, 364, 365, 394, 411,
+        426, 435, 438, 450, 457, 461, 481, 504, 515, 552, 560, 562, 592,
     ];
     for seed in (0..120).chain(regressions) {
         let src = generated(seed);
@@ -207,7 +207,7 @@ fn sweep_corpus_seeds() {
 }
 
 #[test]
-#[ignore = "checks every .mmd in MERMAID_C4_DIR"]
+#[ignore = "checks every .mmd in MERMAID_C4_DIR (up to MAX_RELATIONS relations)"]
 fn sweep_c4_dir() {
     let dir = std::env::var("MERMAID_C4_DIR").expect("MERMAID_C4_DIR");
     let mut files: Vec<_> = std::fs::read_dir(dir)
@@ -216,16 +216,28 @@ fn sweep_c4_dir() {
         .filter(|p| p.extension().is_some_and(|x| x == "mmd"))
         .collect();
     files.sort();
-    let mut failed = 0;
+    // `check_scene` compares every line with every other: past this many
+    // relations (the perf fixtures) a sweep would take minutes per file.
+    const MAX_RELATIONS: usize = 120;
+    let (mut failed, mut skipped) = (0, 0);
     for f in &files {
         let src = std::fs::read_to_string(f).expect("readable file");
         let Ok(crate::parse::Diagram::C4(d)) = crate::parse::parse(&src) else {
             continue;
         };
+        if d.relations.len() > MAX_RELATIONS {
+            skipped += 1;
+            println!("{}: skipped, {} relations", f.display(), d.relations.len());
+            continue;
+        }
         if let Some(msg) = failure(&d) {
             failed += 1;
             println!("{}: {msg}", f.display());
         }
     }
-    println!("{} of {} files pass", files.len() - failed, files.len());
+    let checked = files.len() - skipped;
+    println!(
+        "{} of {checked} files pass ({skipped} skipped)",
+        checked - failed
+    );
 }

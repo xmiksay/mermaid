@@ -34,6 +34,7 @@ mod rel_route;
 mod rel_straight;
 mod rel_text;
 mod shapes;
+mod straight_fit;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -249,7 +250,12 @@ fn header_min_w(b: &C4Element, font_size: f64) -> f64 {
     // Measured at the sizes `draw_boundary_rect` draws them: the bold title
     // two points up, the italic tag at 10.
     let label_w = super::metrics::proportional_width(&b.label, font_size + 2.0, true);
-    let kind_w = super::metrics::proportional_width(&format!("[{kind}]"), 10.0, false);
+    // A `<br>` in the tag breaks it into lines: the widest one counts.
+    let tag = format!("[{kind}]");
+    let kind_w = crate::svg::builder::split_label_lines(&tag)
+        .into_iter()
+        .map(|l| super::metrics::proportional_width(l, 10.0, false))
+        .fold(0.0, f64::max);
     label_w.max(kind_w) + 28.0
 }
 
