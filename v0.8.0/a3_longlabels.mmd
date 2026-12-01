@@ -1,0 +1,18 @@
+C4Context
+Person(u, "User")
+System_Boundary(s, "System with a very very long boundary title that goes on and on") {
+  System(x, "X", "does x")
+  System(y, "Y", "does y")
+}
+System_Ext(e1, "Ext one")
+System_Ext(e2, "Ext two")
+System_Ext(e3, "Ext three")
+Rel(u, x, "sends a pretty long request description over the wire", "HTTPS/JSON with mutual TLS")
+Rel(u, y, "another long label describing the call semantics", "gRPC")
+Rel(e1, x, "pushes webhooks with enormous payloads")
+Rel(e2, y, "pulls")
+Rel(e3, x, "a")
+Rel(e3, y, "b")
+Rel(x, y, "internal call with a long description too")
+Rel(y, e1, "reply")
+Rel(x, e2, "sync")

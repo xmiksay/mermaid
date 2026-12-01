@@ -1,0 +1,21 @@
+flowchart TB
+  customer["Personal Banking Customer<br/>[Person]"]
+  subgraph banking["Internet Banking System [Software System]"]
+    spa["Single-Page Application<br/>[Container: JavaScript, Angular]"]
+    mobile["Mobile App<br/>[Container: Xamarin]"]
+    webapp["Web Application<br/>[Container: Java, Spring MVC]"]
+    apiapp["API Application<br/>[Container: Java, Spring MVC]"]
+    db[("Database<br/>[Container: Oracle]")]
+  end
+  mainframe["Mainframe Banking System<br/>[Software System]"]
+  emailsys["E-mail System<br/>[Software System]"]
+  customer -->|Visits bigbank.com/ib using HTTPS| webapp
+  customer -->|Views account balances and makes payments| spa
+  customer -->|Views balances using| mobile
+  webapp -->|Delivers to the customer's browser| spa
+  spa -->|Makes API calls to JSON/HTTPS| apiapp
+  mobile -->|Makes API calls to JSON/HTTPS| apiapp
+  apiapp -->|Reads from and writes to| db
+  apiapp -->|Makes API calls to XML/HTTPS| mainframe
+  apiapp -->|Sends e-mail using| emailsys
+  emailsys -->|Sends e-mails to| customer

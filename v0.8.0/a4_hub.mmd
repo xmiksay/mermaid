@@ -1,0 +1,25 @@
+C4Container
+System_Boundary(b1, "Zone A") {
+  Container(h, "Hub")
+}
+System_Boundary(b2, "Zone B") {
+  Container(s1, "S1")
+  Container(s2, "S2")
+  Container(s3, "S3")
+}
+System_Boundary(b3, "Zone C") {
+  Container(t1, "T1")
+  Container(t2, "T2")
+  Container(t3, "T3")
+}
+Rel(h, s1, "a")
+Rel(h, s2, "b")
+Rel(h, s3, "c")
+Rel(h, t1, "d")
+Rel(h, t2, "e")
+Rel(h, t3, "f")
+Rel(s1, t1, "g")
+Rel(s2, t2, "h")
+Rel(s3, t3, "i")
+Rel(t3, s1, "j")
+Rel(t1, h, "k")

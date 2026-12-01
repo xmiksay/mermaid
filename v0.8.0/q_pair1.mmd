@@ -1,0 +1,9 @@
+C4Container
+Person(u, "Operator", "Runs the platform day to day")
+System(s, "Spacer")
+System(x, "Other")
+ContainerQueue(q, "Events", "Kafka", "Domain events")
+Rel(u, q, "Publishes events with a long label", "AMQP")
+Rel(q, u, "Notifies with another long label", "AMQP")
+Rel(x, q, "Feeds")
+Rel(q, x, "Acks")
