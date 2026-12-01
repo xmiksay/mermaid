@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use super::Pt;
 
 /// Widest spacing between neighbouring route ends sharing one shape face.
-const MAX_END_SPREAD: f64 = 28.0;
+pub(super) const MAX_END_SPREAD: f64 = 28.0;
 /// Ends stay this far from a face's corners.
 pub(super) const END_INSET: f64 = 14.0;
 /// The least spacing the layout guarantees between ends on one face (it

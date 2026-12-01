@@ -13,6 +13,7 @@ use super::ends::{ease_ends, face_offsets, snap_slivers};
 use super::lanes::Lanes;
 use super::legs::bow_apart;
 use super::model::{Edge, Item, Model};
+use super::unwind::unwind;
 use super::{frames, headers, tracks, Dir, Pt, HEADER_TEXT_X};
 
 /// What every layout pass shares.
@@ -113,6 +114,9 @@ impl Lay<'_> {
                     .get(v)
                     .is_some_and(|el| rels.iter().any(|r| r.from == r.to && r.from == el.alias))
         };
+        let own: Vec<[Option<usize>; 2]> =
+            ends.iter().map(|e| e.map(|x| x.map(|(v, _)| v))).collect();
+        unwind(&mut polys, &own, &leaf, &frame, true);
         let offsets = face_offsets(&polys, &ends, looped);
         // Each laid-out relation: (its edge, its context, its polyline with
         // its ends moved to their spots on the faces).
@@ -149,6 +153,20 @@ impl Lay<'_> {
             }
             laid.push((k, lanes.ctx(u), pts));
         }
+        // Again with the ends on their spots: a run its end could not
+        // reach comes back to it.
+        let mut spotted: Vec<Option<Vec<Pt>>> = vec![None; rels.len()];
+        for (k, _, pts) in &laid {
+            if let Some(slot) = edges.get(*k).and_then(|e| spotted.get_mut(e.rel)) {
+                *slot = Some(pts.clone());
+            }
+        }
+        unwind(&mut spotted, &own, &leaf, &frame, false);
+        for (k, _, pts) in &mut laid {
+            if let Some(Some(p)) = edges.get(*k).and_then(|e| spotted.get(e.rel)) {
+                pts.clone_from(p);
+            }
+        }
         let mut routes: Vec<Option<Vec<Pt>>> = vec![None; rels.len()];
         // Per boundary: the relation ends cut at its frame.
         let mut cut: HashMap<usize, Vec<(usize, bool)>> = HashMap::new();
@@ -167,6 +185,16 @@ impl Lay<'_> {
                 *slot = Some(r);
             }
         }
+        // A route's end moves along a frame's side, never off its shape.
+        let may_move = |rel: usize, end: bool, p: Pt| {
+            let e = edges.iter().find(|e| e.rel == rel);
+            match e.map(|e| e.ends[usize::from(end)]) {
+                Some(Item::Frame(c)) => frame.get(c).is_some_and(|f| {
+                    p.0 >= f.x0 - 0.5 && p.0 <= f.x1 + 0.5 && p.1 >= f.y0 - 0.5 && p.1 <= f.y1 + 0.5
+                }),
+                _ => false,
+            }
+        };
         for (&c, list) in &cut {
             let h = headers[c];
             let hole = if dir.lr {
@@ -174,7 +202,7 @@ impl Lay<'_> {
             } else {
                 (0, (h.0, h.0 + h.2))
             };
-            frames::spread(&mut routes, frame[c], list, Some(hole));
+            frames::spread(&mut routes, frame[c], list, Some(hole), &may_move);
         }
         let screen: Vec<(Span, Rect)> = boxes
             .iter()

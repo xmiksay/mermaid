@@ -25,6 +25,7 @@ use super::rel_loop::{enclosure_room, loop_room};
 use super::text::{bundle_label_extent, shape_size};
 use super::Placement;
 
+mod detour;
 mod ends;
 mod frames;
 mod header_side;
@@ -36,6 +37,7 @@ mod orient;
 mod place;
 mod ranks;
 mod tracks;
+mod unwind;
 
 use ends::{END_INSET, LOOP_ROOM, MIN_END_GAP};
 use model::Model;

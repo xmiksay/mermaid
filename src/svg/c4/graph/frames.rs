@@ -68,12 +68,13 @@ pub(super) fn cut(route: &[Pt], f: Span, at_end: bool) -> Option<Vec<Pt>> {
 /// Spread the ends cut at one frame along its sides (`frame_space`), in
 /// the order their lines come from and off the header's stretch (`hole`:
 /// side and range). `ends` are `(route, at_end)`; each end's straight run
-/// moves with it.
+/// moves with it, the route's other end only where `may_move` lets it.
 pub(super) fn spread(
     routes: &mut [Option<Vec<Pt>>],
     f: Span,
     ends: &[(usize, bool)],
     hole: Option<(usize, (f64, f64))>,
+    may_move: &dyn Fn(usize, bool, Pt) -> bool,
 ) {
     let mut found: Vec<(usize, bool, End)> = Vec::new();
     for &(i, at_end) in ends {
@@ -123,7 +124,14 @@ pub(super) fn spread(
             r.reverse();
         }
         if side == was.side {
-            for q in r.iter_mut() {
+            // The run moves whole, but the route's other end (straight
+            // throughout) only where it stays on its outline (`may_move`).
+            let n = r.len();
+            for (k, q) in r.iter_mut().enumerate() {
+                let to = if side < 2 { (at, q.1) } else { (q.0, at) };
+                if k + 1 == n && !may_move(i, !at_end, to) {
+                    break;
+                }
                 let v = if side < 2 { &mut q.0 } else { &mut q.1 };
                 if (*v - was.at).abs() >= 0.5 {
                     break;
@@ -140,7 +148,7 @@ pub(super) fn spread(
 }
 
 /// Where segment `a`–`b` crosses each side of `f`, as `(side, spot)`.
-fn crossings(f: Span, a: Pt, b: Pt) -> Vec<(usize, f64)> {
+pub(super) fn crossings(f: Span, a: Pt, b: Pt) -> Vec<(usize, f64)> {
     let mut out = Vec::new();
     for (side, at) in [(0, f.y0), (1, f.y1), (2, f.x0), (3, f.x1)] {
         let (u, v, lo, hi) = if side < 2 {
@@ -209,7 +217,7 @@ mod tests {
             Some(vec![(150.0, 0.0), (150.0, 100.0)]),
             Some(vec![(150.0, 0.0), (150.0, 200.0)]),
         ];
-        spread(&mut routes, f, &[(0, true)], None);
+        spread(&mut routes, f, &[(0, true)], None, &|_, _, _| false);
         let end = routes[0].as_ref().and_then(|r| r.last().copied());
         assert!(end.is_some_and(|p| (p.0 - 150.0).abs() >= 20.0), "{end:?}");
     }
@@ -220,7 +228,9 @@ mod tests {
         let into =
             |x: f64, from: f64| vec![(from, 0.0), (from, 60.0), (x, 80.0), (x, 80.0), (x, 100.0)];
         let mut routes = vec![Some(into(150.0, 0.0)), Some(into(150.0, 300.0))];
-        spread(&mut routes, f, &[(0, true), (1, true)], None);
+        spread(&mut routes, f, &[(0, true), (1, true)], None, &|_, _, _| {
+            false
+        });
         let (a, b) = (
             routes[0].as_ref().expect("a"),
             routes[1].as_ref().expect("b"),
@@ -228,5 +238,20 @@ mod tests {
         assert!(a[4].0 + 19.0 < b[4].0, "{a:?} {b:?}");
         assert!(a[2].0 == a[4].0 && a[3].0 == a[4].0, "the run moved whole");
         assert_eq!(a[0], (0.0, 0.0));
+    }
+
+    #[test]
+    fn spread_keeps_a_straight_routes_other_end() {
+        // Two routes straight from shapes above into the frame's top at 150:
+        // spread apart, each keeps its start where it was.
+        let f = Span::new(0.0, 100.0, 300.0, 300.0);
+        let straight = || vec![(150.0, 0.0), (150.0, 50.0), (150.0, 100.0)];
+        let mut routes = vec![Some(straight()), Some(straight())];
+        spread(&mut routes, f, &[(0, true), (1, true)], None, &|_, _, _| {
+            false
+        });
+        for r in routes.iter().flatten() {
+            assert_eq!(r[0], (150.0, 0.0), "{r:?}");
+        }
     }
 }
