@@ -14,11 +14,6 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
     if w.layers.len() <= 1 {
         return;
     }
-    for l in 0..w.layers.len() {
-        if is_fixed(w, l) {
-            sort_by_key(w, l);
-        }
-    }
     let nested = !w.clusters.is_empty();
     if nested {
         align(w);
@@ -80,24 +75,6 @@ pub(crate) fn minimize_crossings(w: &mut Work, max_iter: usize, transpose: bool)
     }
 }
 
-/// A layer whose nodes all carry a caller-given order key.
-fn is_fixed(w: &Work, l: usize) -> bool {
-    let layer = &w.layers[l];
-    !layer.is_empty() && layer.iter().all(|&v| w.order_key[v].is_some())
-}
-
-fn sort_by_key(w: &mut Work, l: usize) {
-    let mut layer = w.layers[l].clone();
-    layer.sort_by(|&a, &b| {
-        let (ka, kb) = (w.order_key[a].unwrap_or(0.0), w.order_key[b].unwrap_or(0.0));
-        ka.total_cmp(&kb).then(a.cmp(&b))
-    });
-    for (i, &v) in layer.iter().enumerate() {
-        w.pos[v] = i;
-    }
-    w.layers[l] = layer;
-}
-
 /// Crossings between `u`'s and `v`'s edges to the layer on one side, with
 /// `u` placed left of `v`.
 fn pair_crossings(w: &Work, u: usize, v: usize, look_up: bool) -> usize {
@@ -128,9 +105,6 @@ fn transpose_layers(w: &mut Work) {
     for _ in 0..MAX_PASSES {
         let mut improved = false;
         for l in 0..w.layers.len() {
-            if is_fixed(w, l) {
-                continue;
-            }
             for i in 0..w.layers[l].len().saturating_sub(1) {
                 let (u, v) = (w.layers[l][i], w.layers[l][i + 1]);
                 // Only within one cluster, so its members stay together.
@@ -175,9 +149,6 @@ fn sweep_up(w: &mut Work, across: bool) {
 }
 
 fn reorder_layer(w: &mut Work, layer_idx: usize, neighbor_layer_idx: usize, across: bool) {
-    if is_fixed(w, layer_idx) {
-        return;
-    }
     let look_up = neighbor_layer_idx < layer_idx;
     let layer = w.layers[layer_idx].clone();
 
@@ -302,7 +273,7 @@ mod tests {
         };
         let mut w = Work::from_input(&g).unwrap();
         super::super::cycle::remove(&mut w);
-        layer::assign_pinned(&mut w, &[], &[], false);
+        layer::assign(&mut w, false);
         w
     }
 
@@ -325,19 +296,6 @@ mod tests {
         let mut w = build(&[1, 2, 3, 4], &[(1, 3), (1, 4), (2, 3)]);
         minimize_crossings(&mut w, 24, true);
         assert_eq!(count_crossings(&w), 0);
-    }
-
-    #[test]
-    fn keyed_layer_keeps_its_order() {
-        // Bottom layer {3, 4} is keyed 4 before 3; crossing minimisation must
-        // arrange the top layer around it instead of reordering it.
-        let mut w = build(&[1, 2, 3, 4], &[(1, 3), (2, 4)]);
-        let (i3, i4) = (w.real_idx[&3], w.real_idx[&4]);
-        w.order_key[i3] = Some(2.0);
-        w.order_key[i4] = Some(1.0);
-        minimize_crossings(&mut w, 24, true);
-        assert!(w.pos[i4] < w.pos[i3]);
-        assert_eq!(count_crossings(&w), 0, "the free layer followed the keys");
     }
 
     #[test]
@@ -364,7 +322,7 @@ mod tests {
         };
         let mut w = Work::from_input(&g).unwrap();
         super::super::cycle::remove(&mut w);
-        layer::assign_pinned(&mut w, &[], &[], false);
+        layer::assign(&mut w, false);
         minimize_crossings(&mut w, 24, false);
         assert_eq!(count_crossings(&w), 0);
     }

@@ -27,14 +27,6 @@ impl Span {
     pub(super) fn to_rect(self) -> Rect {
         (self.x0, self.y0, self.x1 - self.x0, self.y1 - self.y0)
     }
-
-    pub(super) fn shift(self, (dx, dy): (f64, f64)) -> Self {
-        Self::new(self.x0 + dx, self.y0 + dy, self.x1 + dx, self.y1 + dy)
-    }
-
-    pub(super) fn contains(self, p: (f64, f64)) -> bool {
-        p.0 >= self.x0 && p.0 <= self.x1 && p.1 >= self.y0 && p.1 <= self.y1
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

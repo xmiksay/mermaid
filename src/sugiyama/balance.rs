@@ -14,16 +14,9 @@ const SPAN: i64 = 2;
 /// Moves tried per node before giving up on further gains.
 const PASSES: usize = 32;
 
-/// Shorten edges and frame spans by shifting tight groups of nodes; nodes in
-/// `fixed` (pinned ones) never move.
-pub(crate) fn balance(w: &mut Work, fixed: &[usize]) {
+/// Shorten edges and frame spans by shifting tight groups of nodes.
+pub(crate) fn balance(w: &mut Work) {
     let n = w.node_count();
-    let mut is_fixed = vec![false; n];
-    for &v in fixed {
-        if let Some(f) = is_fixed.get_mut(v) {
-            *f = true;
-        }
-    }
     let chains: Vec<Vec<usize>> = (0..n).map(|v| chain(w, w.cluster_of[v])).collect();
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); w.clusters.len()];
     for (v, ch) in chains.iter().enumerate() {
@@ -41,9 +34,6 @@ pub(crate) fn balance(w: &mut Work, fixed: &[usize]) {
         for v in 0..n {
             for dir in [1i64, -1] {
                 g.tight(w, v, dir);
-                if g.nodes.iter().any(|&u| is_fixed[u]) {
-                    continue;
-                }
                 if dir < 0 && g.nodes.iter().any(|&u| w.rank[u] == 0) {
                     continue;
                 }
@@ -175,7 +165,7 @@ mod tests {
     fn a_source_moves_next_to_its_targets_with_what_hangs_off_it() {
         // 1 → 2 → 3 → 4, and 5 → {6, 4}: 5 and 6 sit by 4, not on rank 0.
         let mut w = ranked(&[(1, 2), (2, 3), (3, 4), (5, 6), (5, 4)], Vec::new());
-        balance(&mut w, &[]);
+        balance(&mut w);
         let r = |id: NodeId| w.rank[w.real_idx[&id]];
         assert_eq!(r(5) + 1, r(4));
         assert_eq!(r(6), r(4));
@@ -190,7 +180,7 @@ mod tests {
             ..Cluster::default()
         };
         let mut w = ranked(&[(1, 2), (2, 3), (3, 4), (5, 4), (6, 2)], vec![cl]);
-        balance(&mut w, &[]);
+        balance(&mut w);
         let r = |id: NodeId| w.rank[w.real_idx[&id]];
         assert!(r(5).abs_diff(r(6)) <= 1, "{} {}", r(5), r(6));
     }

@@ -183,3 +183,55 @@ fn nested_boundaries_stay_nested_in_both_directions() {
         ));
     }
 }
+
+/// Where `line` crosses the horizontal `y` within `x0..x1`.
+fn crossing_x(line: &[(f64, f64)], y: f64, (x0, x1): (f64, f64)) -> Option<f64> {
+    line.windows(2).find_map(|w| {
+        let (a, b) = (w[0], w[1]);
+        if (a.1 - y) * (b.1 - y) > 0.0 || (b.1 - a.1).abs() < 1e-9 {
+            return None;
+        }
+        let x = a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0);
+        (x >= x0 && x <= x1).then_some(x)
+    })
+}
+
+#[test]
+fn relations_between_two_frames_cross_both_in_one_order() {
+    // #400 item 1: each frame used to order its crossings on its own, so
+    // legs between the frames crossed at a grazing angle and lay on top of
+    // each other.
+    let src = "C4Container\nLAYOUT_TOP_DOWN()\n\
+        Container_Boundary(a, \"Zone A\") {\n\
+          Container(a1, \"A1\")\nContainer(a2, \"A2\")\nContainer(a3, \"A3\")\n}\n\
+        Container_Boundary(b, \"Zone B\") {\n\
+          Container(b1, \"B1\")\nContainer(b2, \"B2\")\nContainer(b3, \"B3\")\n}\n\
+        Rel(a1, b3, \"x\")\nRel(a2, b1, \"y\")\nRel(a3, b2, \"z\")\n\
+        Rel(a1, b1, \"p\")\nRel(a2, b2, \"q\")\nRel(a3, b3, \"r\")\n";
+    let d = c4(src);
+    check_scene(&d);
+    let s = scene(&d);
+    let (fa, fb) = (rect_of(&s.placement, "a"), rect_of(&s.placement, "b"));
+    let (upper, lower) = if fa.1 < fb.1 { (fa, fb) } else { (fb, fa) };
+    let mut at: Vec<(f64, f64)> = s
+        .rels
+        .iter()
+        .filter_map(|p| {
+            let out = crossing_x(&p.line, upper.1 + upper.3, (upper.0, upper.0 + upper.2))?;
+            let into = crossing_x(&p.line, lower.1, (lower.0, lower.0 + lower.2))?;
+            Some((out, into))
+        })
+        .collect();
+    assert_eq!(
+        at.len(),
+        6,
+        "every relation leaves one frame and enters the other"
+    );
+    at.sort_by(|p, q| p.0.total_cmp(&q.0));
+    let into: Vec<f64> = at.iter().map(|p| p.1).collect();
+    let crossings = (0..into.len())
+        .flat_map(|i| (i + 1..into.len()).map(move |j| (i, j)))
+        .filter(|&(i, j)| into[i] > into[j])
+        .count();
+    assert!(crossings <= 3, "{at:?}");
+}

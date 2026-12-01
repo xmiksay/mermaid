@@ -57,13 +57,17 @@ src/
 │   │                loops), pass.rs (one layout + routing pass, run again for title room),
 │   │                paths.rs (every edge's geometry), frame_ends.rs (frame-end slides,
 │   │                spreading, ends skirting a frame's loops),
-│   │                titles.rs (titles clear of edges, room for them)
+│   │                titles.rs (titles clear of edges, room for them);
+│   │                c4/graph/ (graph mode, one compound layout, #400): model.rs (diagram →
+│   │                graph, level-wise orientation), place.rs (one pass → placement),
+│   │                lanes.rs (routes through bands and frame edges), tracks.rs (shallow
+│   │                bends on tracks), frames.rs (boundary clusters, frame ends),
+│   │                headers.rs (routes past header text), ends.rs (face slots), legs.rs
 │   └── {pie,er,gantt,journey,sankey,quadrant,xychart,radar,packet,
 │        mindmap,gitgraph,requirement,architecture,kanban,treemap}.rs
 ├── sugiyama/        layered graph layout (private)
-│   ├── mod.rs       Graph/Layout/LayoutConfig/LayoutError + layout_with()
-│   │                + layout_pinned(LayerPins: nodes forced onto the first/last layer);
-│   │                LayerPins::order (fixed order of a pinned layer),
+│   ├── mod.rs       Graph/Layout/LayoutConfig/LayoutError + layout_with();
+│   │                laid_apart (which clusters are laid out on their own),
 │   │                Layout::edge_polylines (per input edge), LayoutConfig::{pull_sources,transpose};
 │   │                Graph::edge_label (label sizes) → Layout::{edge_labels,own_route,routes,
 │   │                route_key,label_on}

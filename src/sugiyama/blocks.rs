@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Cluster, Graph, LayerPins, Layout, LayoutConfig, LayoutError, NodeId};
+use super::{Cluster, Graph, Layout, LayoutConfig, LayoutError, NodeId};
 
 pub(crate) use place::entry;
 use place::{expand, mirror_x, swap_axes};
@@ -77,33 +77,19 @@ impl Tree {
 }
 
 /// Lay `g` out, clusters and all.
-pub(crate) fn layout(
-    g: &Graph,
-    cfg: &LayoutConfig,
-    pins: &LayerPins,
-) -> Result<Layout, LayoutError> {
+pub(crate) fn layout(g: &Graph, cfg: &LayoutConfig) -> Result<Layout, LayoutError> {
     if g.clusters.is_empty() {
-        return super::layout_core(g, cfg, pins);
+        return super::layout_core(g, cfg);
     }
     let t = Tree::new(g);
     let n = g.clusters.len();
-    let has_nodes: Vec<bool> = (0..n)
-        .map(|c| g.nodes.iter().any(|&id| t.inside(id, c)))
-        .collect();
-    let crossed = |c: usize| {
-        g.edges
-            .iter()
-            .any(|&(u, v)| t.inside(u, c) != t.inside(v, c))
-    };
-    let block: Vec<bool> = (0..n)
-        .map(|c| has_nodes[c] && (g.clusters[c].transpose || !crossed(c)))
-        .collect();
+    let block = blocks_of(g, &t);
     // Outermost blocks only: a block lays out what it holds itself.
     let tops: Vec<usize> = (0..n)
         .filter(|&c| block[c] && !ancestors(&t, c).any(|a| block[a]))
         .collect();
     if tops.is_empty() {
-        return super::layout_core(g, cfg, pins);
+        return super::layout_core(g, cfg);
     }
     let mut next = g
         .nodes
@@ -178,8 +164,29 @@ pub(crate) fn layout(
             }
         })
         .collect();
-    let pl = super::layout_core(&parent, cfg, pins)?;
+    let pl = super::layout_core(&parent, cfg)?;
     Ok(expand(g, &t, &placed, &pl, &kept, &rest))
+}
+
+/// Per cluster of `g`, whether it is laid out on its own (at whatever
+/// depth): it holds nodes, and no edge crosses its frame or its local
+/// direction runs across the diagram's.
+pub(crate) fn laid_apart(g: &Graph) -> Vec<bool> {
+    blocks_of(g, &Tree::new(g))
+}
+
+fn blocks_of(g: &Graph, t: &Tree) -> Vec<bool> {
+    let crossed = |c: usize| {
+        g.edges
+            .iter()
+            .any(|&(u, v)| t.inside(u, c) != t.inside(v, c))
+    };
+    (0..g.clusters.len())
+        .map(|c| {
+            let has_nodes = g.nodes.iter().any(|&id| t.inside(id, c));
+            has_nodes && (g.clusters[c].transpose || !crossed(c))
+        })
+        .collect()
 }
 
 /// `g`'s cluster ends for the edges `kept` (by new index), clusters renamed
@@ -272,7 +279,7 @@ impl Placed {
                 }
             })
             .collect();
-        let mut inner = layout(&sub, cfg, &LayerPins::default())?;
+        let mut inner = layout(&sub, cfg)?;
         if flip {
             swap_axes(&mut inner);
             if g.clusters[b].mirror {

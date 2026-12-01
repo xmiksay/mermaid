@@ -108,6 +108,9 @@ pub(super) fn enclosure_route(
             rays.push(((x, cy), (x, frame.1 + frame.3), o));
             rays.push(((x, cy), (x, frame.1), o));
         }
+        // A side face is short: half steps, so it still has a spot or two
+        // beside its middle.
+        let o = o / 2.0;
         if o.abs() <= m.3 / 2.0 - END_SLIDE / 2.0 {
             let y = cy + o;
             rays.push(((cx, y), (frame.0, y), o));
@@ -186,7 +189,7 @@ fn enclosure_detour(
 
 /// Whether the segment `a`–`b` runs on top of one of `lines` for more than a
 /// few pixels: within 3px of it, heading the same way.
-fn runs_along(a: (f64, f64), b: (f64, f64), lines: &[&[(f64, f64)]]) -> bool {
+pub(super) fn runs_along(a: (f64, f64), b: (f64, f64), lines: &[&[(f64, f64)]]) -> bool {
     let len = (b.0 - a.0).hypot(b.1 - a.1);
     if len < 1e-9 {
         return false;
