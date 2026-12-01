@@ -59,15 +59,20 @@ src/
 │   │                spreading, ends skirting a frame's loops),
 │   │                titles.rs (titles clear of edges, room for them);
 │   │                c4/graph/ (graph mode, one compound layout, #400): model.rs (diagram →
-│   │                graph, level-wise orientation), place.rs (one pass → placement),
+│   │                graph, level-wise orientation), orient.rs (which edges run reversed),
+│   │                ranks.rs (ranks level by level), place.rs (one pass → placement),
 │   │                lanes.rs (routes through bands and frame edges), tracks.rs (shallow
 │   │                bends on tracks), frames.rs (boundary clusters, frame ends),
-│   │                headers.rs (routes past header text), ends.rs (face slots), legs.rs
+│   │                headers.rs (routes past header text), ends.rs (face slots),
+│   │                legs.rs (merged slanted legs bowed apart)
 │   └── {pie,er,gantt,journey,sankey,quadrant,xychart,radar,packet,
 │        mindmap,gitgraph,requirement,architecture,kanban,treemap}.rs
 ├── sugiyama/        layered graph layout (private)
 │   ├── mod.rs       Graph/Layout/LayoutConfig/LayoutError + layout_with();
 │   │                laid_apart (which clusters are laid out on their own),
+│   │                Graph::{rank,gap_room} (caller-given ranks, extra room per gap),
+│   │                LayoutConfig::frame_sides (sides.rs: edges kept on one side of
+│   │                every frame they pass beside, #400),
 │   │                Layout::edge_polylines (per input edge), LayoutConfig::{pull_sources,transpose};
 │   │                Graph::edge_label (label sizes) → Layout::{edge_labels,own_route,routes,
 │   │                route_key,label_on}
@@ -473,6 +478,10 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     transposed block is routed to the block, cut where it enters it and
     run on to its node — square from the side it entered by, where that
     leaves 40px for a marker (`place.rs`).
+  - **Caller-given ranks** (`Graph::rank`, C4 graph mode): when every node
+    has one and every edge runs to a higher rank they replace the ranking
+    and balancing below (renumbered `0..`, blocks taking their first
+    member's), and `Graph::gap_room` adds room to chosen gaps.
   - **Compound** (every other cluster): ranks come from longest path, then
     `balance.rs` shifts each node with what one-rank edges tie it to, a
     rank at a time, while that lowers total edge length plus twice each
@@ -497,7 +506,11 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
     their members' mean relative position, ties by cluster index — two
     siblings averaging alike once took opposite orders on two layers and
     overlapped, #400), so frames never interleave;
-    `transpose` only swaps within one cluster. Rank gaps grow to hold the
+    `transpose` only swaps within one cluster. With
+    `LayoutConfig::frame_sides` (C4), an edge whose two ends sit on
+    opposite sides of a frame holding neither (and spanning both layers)
+    has one end moved round, a dummy first, so it never cuts through the
+    frame (`sides.rs`, #400). Rank gaps grow to hold the
     padding of frames ending above and starting below them (nested ones
     stacked) plus half a gap, and a frame shorter than its least height
     gets the difference split either side. Across, each cluster has one

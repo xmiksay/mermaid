@@ -10,28 +10,19 @@ use super::Pt;
 /// Clearance a passing route keeps from the header text, and the spacing
 /// between two routes passing one header.
 const HEADER_CLEAR: f64 = 8.0;
-const HEADER_SLOT: f64 = 10.0;
+const HEADER_SLOT: f64 = 12.0;
 /// Each route passing one header also gets its own corridor depth, this far
 /// apart, so two never share a line; `HEADER_TRACKS` fit in the corridor.
-const HEADER_TRACK: f64 = 8.0;
+const HEADER_TRACK: f64 = 12.0;
 const HEADER_TRACKS: usize = 4;
 
-/// Depth of corridor `slot` below the header: `HEADER_TRACKS` tracks
-/// `HEADER_TRACK` apart, then the same again halfway between, and so on, so
+/// Depth of corridor `slot` of `count` below the header: `HEADER_TRACK`
+/// apart while `HEADER_TRACKS` fit, else spread evenly over their depth, so
 /// no two routes passing one header ever share a corridor.
-fn track_depth(slot: usize) -> f64 {
-    let (round, track) = (slot / HEADER_TRACKS, slot % HEADER_TRACKS);
-    let mut offset = 0.0;
-    let mut part = HEADER_TRACK / 2.0;
-    let mut r = round;
-    while r > 0 {
-        if r % 2 == 1 {
-            offset += part;
-        }
-        part /= 2.0;
-        r /= 2;
-    }
-    track as f64 * HEADER_TRACK + offset
+fn track_depth(slot: usize, count: usize) -> f64 {
+    let room = (HEADER_TRACKS - 1) as f64 * HEADER_TRACK;
+    let step = (room / count.saturating_sub(1).max(1) as f64).min(HEADER_TRACK);
+    slot as f64 * step
 }
 
 /// Where a route crosses header `h` of frame `f` (screen space): the last
@@ -109,7 +100,7 @@ pub(super) fn pass_headers(routes: &mut [Option<Vec<Pt>>], frames: &[(Span, Rect
             while taken.iter().any(|t| (t - x).abs() < EDGE_GAP) && x < f.x1 - EDGE_GAP {
                 x += 1.0;
             }
-            let depth = h.1 + h.3 + HEADER_CLEAR + track_depth(slot);
+            let depth = h.1 + h.3 + HEADER_CLEAR + track_depth(slot, passing.len());
             if let Some(r) = routes[n].as_mut() {
                 *r = detour(
                     r,
@@ -170,15 +161,22 @@ fn detour(
             .rev()
             .find(|&k| head[k] == head[k - 1] && head[k].1 < top - super::lanes::EXIT_STUB)
             .unwrap_or(keep.saturating_sub(1));
+        // That point ending a bend into this column: bend straight for `x`
+        // from where that bend started instead, never back across.
+        let bent = last >= 3
+            && head[last - 2] == head[last - 3]
+            && (head[last - 2].0 - out.0).abs() >= 0.5
+            && (head[last].0 - out.0).abs() < 0.5;
+        let last = if bent { last - 2 } else { last };
         head.truncate(last + 1);
-        // The bend waits until past every frame the column leaves on the
-        // way (`lanes` does the same), so it never slants out of one.
+        // The bend waits until past every frame it would pass over on the
+        // way (`lanes` does the same), so it never cuts through one.
         if let Some(&(cx, cy)) = head.last() {
             let past = frames
                 .iter()
                 .map(|(g, _)| g.y1)
                 .zip(frames.iter().map(|(g, _)| (g.x0, g.x1)))
-                .filter(|&(b, (x0, x1))| b > cy && b < top && cx > x0 && cx < x1)
+                .filter(|&(b, (x0, x1))| b > cy && b < top && cx.max(x) > x0 && cx.min(x) < x1)
                 .map(|(b, _)| b + super::lanes::EXIT_STUB)
                 .fold(f64::NEG_INFINITY, f64::max);
             if past.is_finite() && past < top - super::lanes::EXIT_STUB {
@@ -222,13 +220,16 @@ mod tests {
 
     #[test]
     fn header_corridors_never_repeat() {
-        let depths: Vec<f64> = (0..16).map(track_depth).collect();
-        for (i, a) in depths.iter().enumerate() {
-            assert!(*a < HEADER_TRACKS as f64 * HEADER_TRACK, "{a}");
-            for b in &depths[i + 1..] {
-                assert!((a - b).abs() >= 1.0, "{depths:?}");
+        for count in 1..16 {
+            let depths: Vec<f64> = (0..count).map(|k| track_depth(k, count)).collect();
+            for (i, a) in depths.iter().enumerate() {
+                assert!(*a <= (HEADER_TRACKS - 1) as f64 * HEADER_TRACK, "{a}");
+                for b in &depths[i + 1..] {
+                    assert!((a - b).abs() >= 2.0, "{depths:?}");
+                }
             }
         }
+        assert_eq!(track_depth(1, 3), HEADER_TRACK);
     }
 
     fn clear(r: &[Pt], h: Rect) -> bool {

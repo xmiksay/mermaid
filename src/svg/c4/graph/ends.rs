@@ -11,6 +11,9 @@ pub(super) const END_INSET: f64 = 14.0;
 /// The least spacing the layout guarantees between ends on one face (it
 /// widens a shape along its faces to fit every relation touching it).
 pub(super) const MIN_END_GAP: f64 = 16.0;
+/// How far from a face's middle the ends beside a self-loop keep: past the
+/// loop's own ends (`rel_loop`'s half span) by a gap.
+pub(super) const LOOP_ROOM: f64 = 28.0;
 
 /// Where every relation's ends sit on their shapes' faces, as a sideways
 /// offset per end (`[start, end]`), worked out on the laid-out polylines
@@ -25,6 +28,7 @@ pub(super) const MIN_END_GAP: f64 = 16.0;
 pub(super) fn face_offsets<K: Copy + Eq + std::hash::Hash>(
     polys: &[Option<Vec<Pt>>],
     ends: &[[Option<(K, f64)>; 2]],
+    looped: impl Fn(K) -> bool,
 ) -> Vec<[f64; 2]> {
     let mut out = vec![[0.0; 2]; polys.len()];
     // Per (shape, upper face): its width and every end there, by
@@ -49,11 +53,29 @@ pub(super) fn face_offsets<K: Copy + Eq + std::hash::Hash>(
             face.1.push((walk, i, end));
         }
     }
-    for (w, mut list) in faces.into_values() {
-        if list.len() < 2 {
+    for ((key, _), (w, mut list)) in faces {
+        // A shape's self-loop may land on this face, about its middle: the
+        // ends leave that slot to it.
+        let hole = looped(key);
+        if list.len() < 2 && !hole {
             continue;
         }
         list.sort_by(|a, b| heading(&a.0, &b.0).then(a.1.cmp(&b.1)));
+        if hole {
+            // Half the ends either side of the loop's stretch.
+            let mid = list.len() / 2;
+            let side = mid.max(list.len() - mid).saturating_sub(1).max(1) as f64;
+            let room = (w / 2.0 - END_INSET - LOOP_ROOM).max(0.0);
+            let spacing = (room / side).clamp(0.0, MAX_END_SPREAD);
+            for (k, &(_, i, end)) in list.iter().enumerate() {
+                out[i][end] = if k < mid {
+                    -(LOOP_ROOM + (mid - 1 - k) as f64 * spacing)
+                } else {
+                    LOOP_ROOM + (k - mid) as f64 * spacing
+                };
+            }
+            continue;
+        }
         let gaps = (list.len() - 1) as f64;
         let spacing = ((w - 2.0 * END_INSET) / gaps).clamp(0.0, MAX_END_SPREAD);
         for (k, &(_, i, end)) in list.iter().enumerate() {
@@ -127,7 +149,7 @@ mod tests {
             .map(|&x| Some(vec![(x, -100.0), (0.0, 0.0)]))
             .collect();
         let ends = vec![[None, Some((7, 200.0))]; 3];
-        let off = face_offsets(&polys, &ends);
+        let off = face_offsets(&polys, &ends, |_| false);
         assert_eq!(
             off.iter().map(|o| o[1]).collect::<Vec<_>>(),
             [-28.0, 0.0, 28.0]
@@ -147,7 +169,7 @@ mod tests {
             [Some((1, 220.0)), Some((2, 220.0))],
             [Some((1, 220.0)), Some((2, 220.0))],
         ];
-        let off = face_offsets(&polys, &ends);
+        let off = face_offsets(&polys, &ends, |_| false);
         let top: Vec<f64> = [off[0][0], off[1][1], off[2][0], off[3][0]].to_vec();
         let bottom: Vec<f64> = [off[0][1], off[1][0], off[2][1], off[3][1]].to_vec();
         assert_eq!(top, [-42.0, -14.0, 14.0, 42.0]);
@@ -162,7 +184,7 @@ mod tests {
             Some(vec![(0.0, 0.0), (0.0, 100.0), (-30.0, 200.0)]),
         ];
         let ends = vec![[Some((1, 220.0)), None]; 2];
-        let off = face_offsets(&polys, &ends);
+        let off = face_offsets(&polys, &ends, |_| false);
         assert!(off[1][0] < off[0][0], "{off:?}");
     }
 
@@ -173,9 +195,22 @@ mod tests {
             .map(|k| Some(vec![(k as f64 * 10.0, -100.0), (0.0, 0.0)]))
             .collect();
         let ends = vec![[None, Some((1, 70.0))]; 5];
-        let off = face_offsets(&polys, &ends);
+        let off = face_offsets(&polys, &ends, |_| false);
         let xs: Vec<f64> = off.iter().map(|o| o[1]).collect();
         assert_eq!(xs, vec![-21.0, -10.5, 0.0, 10.5, 21.0]);
+    }
+
+    #[test]
+    fn a_looped_face_leaves_its_middle_to_the_loop() {
+        let polys: Vec<_> = [-100.0, 100.0]
+            .iter()
+            .map(|&x| Some(vec![(x, -100.0), (0.0, 0.0)]))
+            .collect();
+        let ends = vec![[None, Some((7, 200.0))]; 2];
+        let off = face_offsets(&polys, &ends, |k| k == 7);
+        assert_eq!(off.iter().map(|o| o[1]).collect::<Vec<_>>(), [-28.0, 28.0]);
+        let one = face_offsets(&polys[..1], &ends[..1], |k| k == 7);
+        assert_eq!(one[0][1], LOOP_ROOM);
     }
 
     #[test]

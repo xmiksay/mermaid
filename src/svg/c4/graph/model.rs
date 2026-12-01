@@ -7,9 +7,10 @@ use crate::parse::{C4Element, C4Relation};
 use crate::sugiyama::{Cluster, Graph, NodeId};
 
 use super::orient::backward_edges;
+use super::ranks::Nest;
 
 /// A placed element: a shape (its node id) or a boundary (its cluster).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Item {
     Leaf(usize),
     Frame(usize),
@@ -195,6 +196,7 @@ impl<'a> Model<'a> {
                 cl.nodes.push(v as NodeId);
             }
         }
+        let mut node_in: Vec<Option<usize>> = self.leaf_in.clone();
         let mut stand_in: Vec<Option<usize>> = (0..self.frames.len())
             .map(|c| self.members(c).first().copied())
             .collect();
@@ -208,6 +210,7 @@ impl<'a> Model<'a> {
                 cl.nodes.push(next as NodeId);
             }
             *s = Some(next);
+            node_in.push(Some(c));
             next += 1;
         }
         let laid: Vec<(usize, [Item; 2])> = rels
@@ -255,6 +258,15 @@ impl<'a> Model<'a> {
                 out[k].reversed = true;
             }
         }
+        let nest = Nest {
+            node_in,
+            frame_in: self.frame_in.clone(),
+        };
+        let rank = nest
+            .ranks(&edges)
+            .into_iter()
+            .map(|(v, r)| (v as NodeId, r))
+            .collect();
         let g = Graph {
             nodes: (0..next as NodeId).collect(),
             edges: edges
@@ -263,6 +275,7 @@ impl<'a> Model<'a> {
                 .collect(),
             node_size,
             clusters,
+            rank,
             ..Graph::default()
         };
         (g, out)

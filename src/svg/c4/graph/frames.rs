@@ -13,7 +13,7 @@ use super::{Dir, Pt};
 
 /// Room under a boundary's header band: the corridor a route passing the
 /// header text turns in (`pass_header`).
-pub(super) const HEADER_ROUTE_ROOM: f64 = 32.0;
+pub(super) const HEADER_ROUTE_ROOM: f64 = 48.0;
 /// Room right of the header text for routes passing it.
 const HEADER_PASS_ROOM: f64 = 24.0;
 /// Least distance between two routes crossing one frame edge.

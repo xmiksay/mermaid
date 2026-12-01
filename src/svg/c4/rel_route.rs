@@ -19,6 +19,8 @@ pub(super) const BOUNDARY_HEADER_H: f64 = 40.0;
 /// to `END_SLIDES` each way) to stay clear of other relations' ends.
 const END_SLIDE: f64 = 24.0;
 const END_SLIDES: usize = 4;
+/// How close a line may run beside another one.
+const ALONG: f64 = 8.0;
 
 /// Other relations' ends and lines an enclosure route keeps clear of.
 type Nearby<'a> = (&'a [(f64, f64)], &'a [&'a [(f64, f64)]]);
@@ -98,6 +100,15 @@ pub(super) fn enclosure_route(
         )
         // A long title wraps below the fixed header band.
         .chain(placement.boundaries.iter().map(|b| b.header_text()))
+        // A frame not holding the member is in the way as a whole.
+        .chain(
+            placement
+                .boundaries
+                .iter()
+                .map(|b| b.rect)
+                .filter(|&f| !contains(f, m))
+                .map(|f| (f.0 + 2.0, f.1 + 2.0, f.2 - 4.0, f.3 - 4.0)),
+        )
         .collect();
     // (ray start inside the member, frame point) per side and slide.
     let mut rays = Vec::new();
@@ -188,7 +199,8 @@ fn enclosure_detour(
 }
 
 /// Whether the segment `a`–`b` runs on top of one of `lines` for more than a
-/// few pixels: within 3px of it, heading the same way.
+/// few pixels: within `ALONG` of it, heading the same way (any closer and
+/// the two read as one line, #400).
 pub(super) fn runs_along(a: (f64, f64), b: (f64, f64), lines: &[&[(f64, f64)]]) -> bool {
     let len = (b.0 - a.0).hypot(b.1 - a.1);
     if len < 1e-9 {
@@ -211,7 +223,7 @@ pub(super) fn runs_along(a: (f64, f64), b: (f64, f64), lines: &[&[(f64, f64)]]) 
         let near = segs.iter().any(|&(c, d)| {
             let (dx, dy) = (d.0 - c.0, d.1 - c.1);
             let s = (((p.0 - c.0) * dx + (p.1 - c.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-            (p.0 - c.0 - s * dx).hypot(p.1 - c.1 - s * dy) < 3.0
+            (p.0 - c.0 - s * dx).hypot(p.1 - c.1 - s * dy) < ALONG
         });
         run = if near {
             run + len / steps.max(1) as f64
