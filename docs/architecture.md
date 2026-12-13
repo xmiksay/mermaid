@@ -403,10 +403,11 @@ effective theme. `Theme::responsive` (default `true`) is cleared by
   its error diagram — rather than silently dropping it, so a typo can't vanish.
   Flowchart also errors on a recognized keyword with an incomplete body (bare
   `style`/`classDef`/`class`/`linkStyle`/`click`, unknown `direction` token).
-  Two deliberate tolerances remain (documented in
+  Flowchart has two deliberate tolerances (documented in
   `src/parse/flowchart/mod.rs`): a top-level `direction` is a validated no-op,
   and unknown keys / `shape:` names inside a v11 `id@{ … }` block fall back to
-  `Rect` for forward compatibility.
+  `Rect` for forward compatibility. [C4](architecture/c4.md) also accepts
+  empty boundaries and three C4-PlantUML layout directives.
 - Sugiyama waypoints include **endpoints** (center of src, center of dst).
   The SVG renderer clips them to the node boundary itself.
 - **Edge labels get room in the layout (#404)**, as dagre does it

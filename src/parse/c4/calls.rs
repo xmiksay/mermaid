@@ -150,11 +150,9 @@ fn split_macro_args(args: &[String]) -> (Vec<String>, MacroKeywords) {
     (positional, kw)
 }
 
-pub(super) fn parse_element(line: &str, _line_no: usize) -> Result<Option<C4Element>, ParseError> {
-    let (token, rest) = match line.find('(') {
-        Some(p) => (&line[..p], &line[p..]),
-        None => return Ok(None),
-    };
+pub(super) fn parse_element(line: &str, line_no: usize) -> Result<C4Element, ParseError> {
+    let unknown = || ParseError::unknown(line_no, format!("unrecognized C4 statement: '{line}'"));
+    let (token, rest) = line.split_once('(').ok_or_else(unknown)?;
     let (external, kind) = match token {
         "Person" => (false, C4ElementKind::Person),
         "Person_Ext" => (true, C4ElementKind::Person),
@@ -177,7 +175,7 @@ pub(super) fn parse_element(line: &str, _line_no: usize) -> Result<Option<C4Elem
         "ComponentQueue_Ext" => (true, C4ElementKind::ComponentQueue),
         "Component_Ext" => (true, C4ElementKind::Component),
         "Node" => (false, C4ElementKind::Node),
-        _ => return Ok(None),
+        _ => return Err(unknown()),
     };
     let args_str = rest.trim_start_matches('(').trim_end_matches(')');
     let (args, kw) = split_macro_args(&split_args(args_str));
@@ -195,7 +193,7 @@ pub(super) fn parse_element(line: &str, _line_no: usize) -> Result<Option<C4Elem
     // Keyword args override the positional slot when both are present.
     let technology = kw.techn.or(technology);
     let descr = kw.descr.or(descr);
-    Ok(Some(C4Element {
+    Ok(C4Element {
         kind,
         alias,
         label,
@@ -210,7 +208,7 @@ pub(super) fn parse_element(line: &str, _line_no: usize) -> Result<Option<C4Elem
         boundary_kind: None,
         boundary_type: None,
         members: Vec::new(),
-    }))
+    })
 }
 
 pub(super) fn parse_rel(line: &str, _line_no: usize) -> Result<Option<C4Relation>, ParseError> {

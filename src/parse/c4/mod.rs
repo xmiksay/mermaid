@@ -111,11 +111,7 @@ pub(crate) fn parse(input: &str) -> Result<C4Diagram, ParseError> {
             d.relations.push(rel);
             continue;
         }
-        if let Some(el) = parse_element(&line, line_no)? {
-            d.elements.push(el);
-            continue;
-        }
-        // Unknown line — be tolerant.
+        d.elements.push(parse_element(&line, line_no)?);
     }
 
     if !header_seen {
@@ -243,10 +239,7 @@ fn parse_boundary_body(body: &[(usize, String)]) -> Result<BoundaryInner, ParseE
             out.relations.push(r);
             continue;
         }
-        if let Some(e) = parse_element(&line, line_no)? {
-            out.elements.push(e);
-            continue;
-        }
+        out.elements.push(parse_element(&line, line_no)?);
     }
     Ok(out)
 }

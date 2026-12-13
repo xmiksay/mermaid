@@ -1,4 +1,5 @@
 use super::*;
+use crate::parse::SyntaxKind;
 
 #[test]
 fn parses_context() {
@@ -122,6 +123,32 @@ fn rel_keyword_args() {
 }
 
 #[test]
+fn rejects_layout_with_legend() {
+    let src = "C4Context\nLAYOUT_WITH_LEGEND()\nPerson(a, \"User\")\n";
+    assert!(matches!(
+        parse(src),
+        Err(ParseError::Syntax {
+            kind: SyntaxKind::UnknownStatement,
+            line: 2,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn rejects_unknown_statement_in_boundary() {
+    let src = "C4Context\nSystem_Boundary(b, \"Group\") {\n  %% comment\n  Sytem(s, \"Shop\")\n}\n";
+    assert!(matches!(
+        parse(src),
+        Err(ParseError::Syntax {
+            kind: SyntaxKind::UnknownStatement,
+            line: 4,
+            ..
+        })
+    ));
+}
+
+#[test]
 fn parses_show_legend_and_boundary_style() {
     let src = "C4Context\n\
         System_Boundary(b, \"Group\") {\n\
@@ -195,6 +222,16 @@ fn parses_boundary() {
         Some(C4BoundaryKind::System)
     ));
     assert_eq!(d.elements[0].members.len(), 1);
+}
+
+#[test]
+fn keeps_empty_boundary_separate_from_following_element() {
+    let src = "C4Context\nSystem_Boundary(b, \"Empty\") {\n}\nSystem(s, \"Shop\")\n";
+    let d = parse(src).unwrap();
+    assert_eq!(d.elements.len(), 2);
+    assert_eq!(d.elements[0].boundary_kind, Some(C4BoundaryKind::System));
+    assert!(d.elements[0].members.is_empty());
+    assert_eq!(d.elements[1].alias, "s");
 }
 
 #[test]
